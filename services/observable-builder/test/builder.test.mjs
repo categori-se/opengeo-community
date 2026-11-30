@@ -678,6 +678,10 @@ describe("credential-free Observable builder contract", () => {
       "TZ"
     ]);
     assert.equal(Object.keys(environment).some((key) => /AWS|OPEN_GEO|TOKEN|SECRET|PROXY/i.test(key)), false);
+    assert.equal(environment.PATH.split(":")[0], dirname(process.execPath));
+    const child = spawnSync("node", ["-e", "process.stdout.write(process.execPath)"], {env:environment,encoding:"utf8",timeout:5000});
+    assert.equal(child.status, 0, child.stderr);
+    assert.equal(child.stdout, process.execPath);
   });
 
   it("preserves lockfile v3 hook metadata without treating it as installation authority", () => {

@@ -490,7 +490,7 @@ export function compilerEnvironment() {
     LC_ALL: "C.UTF-8",
     NO_COLOR: "1",
     OBSERVABLE_TELEMETRY_DISABLE: "true",
-    PATH: "/usr/local/bin:/usr/bin:/bin",
+    PATH: [...new Set([dirname(process.execPath), "/usr/local/bin", "/usr/bin", "/bin"])].join(":"),
     SOURCE_DATE_EPOCH: "0",
     TZ: "UTC"
   });

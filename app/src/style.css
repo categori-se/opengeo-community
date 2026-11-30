@@ -13976,3 +13976,13 @@ a.platform-site-switcher-item:focus-visible {
   .publication-preview-toolbar {gap: .25rem;}
   .publication-preview-toolbar > .source-editor-path {flex-basis: 100%;}
 }
+
+/* Publication website authoring controls. */
+.publication-site-settings {max-width: 68rem; min-width: 0;}
+.publication-site-settings > div {display: grid; gap: .8rem;}
+.publication-site-settings button {margin: .2rem .35rem .2rem 0;}
+.publication-site-sections {display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap: .75rem;}
+.publication-site-sections fieldset, .publication-page-properties {display: grid; gap: .65rem; padding: .8rem; border: 1px solid var(--opengeo-line);}
+.publication-site-settings input[type="checkbox"] {width: 1.2rem; height: 1.2rem;}
+.publication-site-settings nav[aria-label="Draft navigation preview"] {display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap: 1rem;}
+.publication-site-settings nav p {font-size: .85rem; overflow-wrap: anywhere;}

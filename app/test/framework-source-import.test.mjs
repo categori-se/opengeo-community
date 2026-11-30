@@ -1,3 +1,4 @@
+import {readManagedSiteConfiguration} from '../src/lib/publicationSiteConfiguration.js';
 import assert from "node:assert/strict";
 import {readFile, readdir} from "node:fs/promises";
 import {createHash} from "node:crypto";
@@ -2124,4 +2125,25 @@ it('reviews pinned offline library loaders in Files and preserves the original e
  input(reopened.root,'Framework source file',reportFile.relativePath);
  await until(()=>/libraryRequests/.test(reopened.root.querySelector('[aria-label="Framework source editor"]').value),'Resolution report reopened');
  assert.equal(JSON.parse(reopened.root.querySelector('[aria-label="Framework source editor"]').value).libraryRequests[0].version,'7.9.0');
+});
+
+it('edits site navigation, draft state and a page URL through the real publication workspace without changing analytical source',async()=>{
+  const {root,saved}=editor();
+  const map='export const map = {tooltips:true,legend:true};\n';
+  selectDirectory(root,[file('atlas/package.json','{"type":"module"}'),file('atlas/observablehq.config.js','export default {root:"src",custom:{preserved:true}};\n'),
+    file('atlas/src/index.md','# GIS library\n'),file('atlas/src/water.md','---\ntitle: Comprehensive water analysis\n---\n\n# Water\n\n```js\nimport {map} from "./map.js";\ndisplay(map);\n```\n'),file('atlas/src/map.js',map)]);
+  await tick();await tick();
+  click(root,'Site & pages');click(root,'Open site controls');await tick();await tick();
+  const picker=root.querySelector('[aria-label="Website page"]');picker.value='1';picker.dispatchEvent(new dom.window.Event('change'));await tick();
+  const change=(name,value)=>{const control=root.querySelector(`[aria-label="${name}"]`);if(control.type==='checkbox')control.checked=value;else control.value=value;control.dispatchEvent(new dom.window.Event('input'));};
+  change('Website title','Environmental evidence');change('Navigation label','Water history');change('Page URL','/water-history');change('List in navigation',true);change('Keep page as draft',true);
+  assert.equal(saved.length,0);click(root,'Apply site changes to draft');await tick();await tick();
+  assert.match(root.textContent,/Applied to the working draft/);click(root,'Save draft');await tick();await tick();
+  assert.equal(saved.length,1);
+  const files=new Map(saved[0][2].files.map(f=>[f.relativePath,f.blob]));
+  const settings=readManagedSiteConfiguration(await files.get('observablehq.config.js').text());
+  assert.equal(settings.title,'Environmental evidence');assert.equal(settings.pages[1].sourcePath,'src/water-history.md');assert.equal(settings.pages[1].draft,true);
+  assert.match(await files.get('src/water-history.md').text(),/draft: true/);assert.match(await files.get('src/water-history.md').text(),/import \{map\} from "\.\/map.js"/);
+  assert.match(await files.get('src/water.md').text(),/This page has moved/);assert.equal(await files.get('src/map.js').text(),map);
+  assert.equal(saved[0][2].entryPath,'src/index.md');assert.deepEqual(saved[0][2].dataAttachments,[]);
 });

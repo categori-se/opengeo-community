@@ -11,8 +11,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /srv/opengeo
 
 RUN apk add --no-cache --upgrade \
-    'libcrypto3=3.5.9-r0' \
-    'libssl3=3.5.9-r0'
+    'libcrypto3=3.5.9-r1' \
+    'libssl3=3.5.9-r1'
 
 RUN addgroup -S -g 10001 opengeo \
     && adduser -S -D -H -u 10001 -G opengeo -s /sbin/nologin opengeo
