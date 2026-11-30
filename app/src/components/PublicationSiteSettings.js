@@ -1,5 +1,5 @@
 import {defaultSiteConfiguration, normalizeSiteConfiguration, pageRoute, markdownDraft,
-  readManagedSiteConfiguration, siteNavigationPages} from '../lib/publicationSiteConfiguration.js';
+  readManagedSiteConfiguration, siteNavigationPages, siteRouteKey} from '../lib/publicationSiteConfiguration.js';
 
 /** Uses the existing working tree and Save draft. Opening this panel neither
  * builds nor publishes, and reads only config plus a deliberately selected page. */
@@ -103,7 +103,13 @@ export function PublicationSiteSettings({getContext, apply, onAddresses}) {
       // publicly or assuming their existing draft flag is false.
       for(const path of context.paths.filter(p=>p.endsWith('.md')&&(context.sourceRoot?p.startsWith(context.sourceRoot+'/'):true))){
         const route=pageRoute(path,context.sourceRoot);
-        if(model.pages.some(p=>p.sourcePath===path||p.path===route))continue;
+        const existing=model.pages.find(p=>p.sourcePath===path||siteRouteKey(p.path)===siteRouteKey(route));
+        if(existing){
+          // A listed URL may have been authored before source bindings existed.
+          // Resolve aliases without adding a second entry or changing its listing.
+          if(!existing.sourcePath)existing.sourcePath=path;
+          continue;
+        }
         model.pages.push({name:path.split('/').at(-1).replace(/\.md$/,''),path:route,sourcePath:path,section:model.sections[0].id,listed:false,draft:false,order:model.pages.length});
       }
       siteTitle.input.value=model.title;tagline.input.value=model.tagline;description.input.value=model.description;appearance.value=model.appearance;

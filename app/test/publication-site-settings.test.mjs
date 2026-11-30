@@ -37,3 +37,18 @@ it('never treats hiding a separately managed page as withdrawing it',async()=>fi
   button(root,'Open site controls').click();await tick();button(root,'Add a website link').click();await tick();
   assert.equal(root.querySelector('[aria-label="Keep page as draft"]').disabled,true);assert.match(root.textContent,/separately managed page/);assert.deepEqual(reads,['observablehq.config.js','src/water.md']);
 }));
+
+
+it('binds an existing trailing-slash navigation URL to its own source without duplicate entries',async()=>{
+  const settings=defaultSiteConfiguration({title:'Existing site',pages:[{name:'Water',path:'/water/',section:'data',listed:true}]});
+  await fixture(async({dom,root,reads,applied})=>{
+    button(root,'Open site controls').click();await tick();
+    assert.equal(root.querySelector('[aria-label="Website page"]').options.length,1);
+    assert.deepEqual(reads,['observablehq.config.js','src/water.md']);
+    const draft=root.querySelector('[aria-label="Keep page as draft"]');assert.equal(draft.disabled,false);
+    draft.checked=true;draft.dispatchEvent(new dom.window.Event('input'));
+    button(root,'Apply site changes to draft').click();await tick();
+    assert.equal(applied.length,1);assert.equal(applied[0].settings.pages[0].sourcePath,'src/water.md');
+    assert.equal(applied[0].settings.pages[0].listed,true);assert.equal(applied[0].settings.pages[0].draft,true);
+  },{config:updateManagedSiteSource('export default {root:"src"};',settings)});
+});
