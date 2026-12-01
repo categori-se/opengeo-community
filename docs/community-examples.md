@@ -45,6 +45,26 @@ browser render the same real input as a map and calculated tables. These local
 checks reuse cached software; they do not establish independent installation or
 hosted delivery. Existing hosted Berkshire Layers and map identities are preserved.
 
+## Reproduce an energy infrastructure companion exercise
+
+The [Massachusetts energy exercise](../examples/massachusetts-energy-screening/README.md)
+recalculates spatial joins from checked public inputs: EIA-860 plant points,
+the existing MassEnviroScreen archive and historical Berkshire ACECs, plus a
+bounded FEMA flood-zone query. It supplies Observable Framework source,
+Observable Plot maps/charts, a 30-indicator dictionary, spatial methods and
+editable Project/Publication packages using the Berkshire example's approach.
+The underlying archives and registered Layer identities are reused.
+
+The locked study window contains 144 plant points. Four are within 1 km of one
+of the five retained historical ACECs; six intersect retained FEMA Special Flood
+Hazard Area polygons. A zero containing-block-group flood percentile can coexist
+with a point/flood-zone intersection, as the Hadley Falls example demonstrates.
+The exercise separates receptor review, site verification, community outreach
+and hypothetical continuity planning. It identifies the network, equipment,
+hazard and service evidence needed to estimate resilience or consequences.
+These are screening findings, not demonstrated impacts or current legal
+determinations. Follow its source-lock and rights checks before reusing inputs.
+
 ## Adapt a method
 
 Each example should help you decide what to reuse, what to change and what the
