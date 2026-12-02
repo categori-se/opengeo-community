@@ -8,7 +8,7 @@ const paths=['index.html','datasets/index.html','datasets/worldcover.html',
   'learning/raster-vector-representation.html','learning/grid-extension.html',
   'map-folio/index.html','map-folio/temane/index.html','marine-data/index.html',
   'icimod-bhutan/index.html','noaa-coastal-imagery/reading-beyond-visible/index.html',
-  'noaa-coastal-imagery/project.html','publisher-check/framework/index.html','publisher-check/html/index.html','publisher-check/framework/methods.html',
+  'noaa-coastal-imagery/index.html','noaa-coastal-imagery/project.html','publisher-check/framework/index.html','publisher-check/html/index.html','publisher-check/framework/methods.html',
   'public-demo.html','_file/downloads/report.html'];
 const rows=routeInventory(paths);
 assert.equal(rows.length,paths.length-1,'Downloadable HTML is not an article');
@@ -36,6 +36,7 @@ for(const redirectLegacy of [false,true]){
     ['/projects/studio-demo/_observablehq/a.css','/_observablehq/a.css'],
     ['/projects/marine-data/_import/a.js','/projects/marine-data/_import/a.js']
   ])assert.equal(call(request).uri,physical,request);
+  for(const [request,want]of[['/projects/noaa-coastal-imagery/index.html','/data/noaa-coastal-imagery/'],['/data/noaa-coastal-imagery/project.html','/projects/noaa-coastal-imagery/project'],['/techniques/foundations/grid-extension.html','/guides/grid-extension']])assert.equal(call(request).headers.location.value,want);
   assert.equal(call('/unknown/page').uri,'/unknown/page');
   assert.equal(call('/datasets/worldcover',{method:'POST'}).uri,'/datasets/worldcover');
   assert.equal(call('/api/projects',{host:'studio.opengeo.tools'}).uri,'/api/projects');

@@ -63,27 +63,23 @@ export function routeInventory(publishedPaths) {
 export function cloudFrontFunction(inventory, {redirectLegacy=true}={}) {
   // The finite document map prevents treating unknown URLs or downloadable
   // HTML assets as articles. Marine is a real new root mount, not its old stub.
-  const forward={},reverse={};
-  for(const row of inventory){forward[row.physical]=row.canonical;reverse[normalizeDocument(row.canonical)]=row.physical==='/'?'/index.html':row.physical+(row.directory?'/index.html':'.html');}
-  forward['/marine-data/data-sources']='/projects/marine-data/data-sources';
-  reverse['/projects/marine-data']='/projects/marine-data/index.html';
-  reverse['/projects/marine-data/data-sources']='/projects/marine-data/data-sources.html';
   const docPaths=inventory.map(row=>row.physical+(row.directory&&row.physical!=='/'?'/':''));
   const canonicalPaths=inventory.map(row=>row.canonical);
   const inversePrefixes=[...publicSiteRoutes.prefixes].sort((a,b)=>b[1].length-a[1].length);
   const common=`var legacyRedirects=${JSON.stringify(redirectLegacy)},docs=${JSON.stringify(docPaths.join('|'))}.split('|'),canon=${JSON.stringify(canonicalPaths.join('|'))}.split('|'),prefixes=${JSON.stringify(inversePrefixes)},assets=${JSON.stringify(publicSiteRoutes.assets)};
 function normalizeDocument(p){if(p.slice(-11)==='/index.html')p=p.slice(0,-11);else if(p.slice(-5)==='.html')p=p.slice(0,-5);if(p.slice(-1)==='/')p=p.slice(0,-1);return p||'/';}
-var forward={},reverse={},canonicalFor={};for(var d=0;d<docs.length;d++){var path=docs[d],key=normalizeDocument(path),c=canon[d];forward[key]=c;canonicalFor[normalizeDocument(c)]=c;reverse[normalizeDocument(c)]=key==='/'?'/index.html':key+(path.slice(-1)==='/'?'/index.html':'.html');}forward['/marine-data/data-sources']='/projects/marine-data/data-sources';reverse['/projects/marine-data']='/projects/marine-data/index.html';reverse['/projects/marine-data/data-sources']='/projects/marine-data/data-sources.html';canonicalFor['/projects/marine-data']='/projects/marine-data/';canonicalFor['/projects/marine-data/data-sources']='/projects/marine-data/data-sources';\n`;
+var forward={},reverse={};for(var d=0;d<docs.length;d++){var path=docs[d],key=normalizeDocument(path),c=canon[d];forward[key]=c;reverse[normalizeDocument(c)]=[key==='/'?'/index.html':key+(path.slice(-1)==='/'?'/index.html':'.html'),c];}forward['/marine-data/data-sources']='/projects/marine-data/data-sources';reverse['/projects/marine-data']=['/projects/marine-data/index.html','/projects/marine-data/'];reverse['/projects/marine-data/data-sources']=['/projects/marine-data/data-sources.html','/projects/marine-data/data-sources'];\n`;
   const code=common+`function normal(p){return normalizeDocument(p);}
 function query(q){var parts=[];for(var k in q){var vs=q[k].multiValue||[q[k]];for(var i=0;i<vs.length;i++)parts.push(k+'='+vs[i].value);}return parts.length?'?'+parts.join('&'):'';}
 function redirect(c,q){return {statusCode:301,statusDescription:'Moved Permanently',headers:{location:{value:c+query(q)},'cache-control':{value:'public, max-age=300'}}};}
+function alias(r,uri,asset){var target=forward[normal(uri)];if(target)return redirect(target,r.querystring);if(asset){r.uri=uri;return r;}}
 function handler(event){var r=event.request,p=r.uri,k=normal(p),c=forward[k];
 if(r.method!=='GET'&&r.method!=='HEAD')return r;
 var host=r.headers.host&&r.headers.host.value;if(host==='pages.studio.opengeo.tools'){if(!legacyRedirects)return r;if(normal(p)==='/p/marine-data')return redirect('https://opengeo.tools/projects/marine-data/',r.querystring);if(normal(p)==='/p/marine-data/data-sources')return redirect('https://opengeo.tools/projects/marine-data/data-sources',r.querystring);return r;}
 if(host!=='opengeo.tools')return r;
 if(c&&p!==c){if(!legacyRedirects)return r;return redirect(c,r.querystring);}
-if(reverse[k]){var expected=canonicalFor[k];if(expected&&p!==expected)return redirect(expected,r.querystring);r.uri=reverse[k];return r;}
-if(/\\/(?:_[^/]+|styles|components)\\//.test(p)){for(var i=0;i<assets.length;i++){var a=assets[i];if(p.indexOf(a[0])===0){r.uri=a[1]+p.slice(a[0].length);return r;}}for(var j=0;j<prefixes.length;j++){var b=prefixes[j];if(b[0]!=='/marine-data'&&p.indexOf(b[1]+'/')===0){r.uri=b[0]+p.slice(b[1].length);return r;}}}
+if(reverse[k]){var doc=reverse[k];if(p!==doc[1])return redirect(doc[1],r.querystring);r.uri=doc[0];return r;}
+var asset=/\\/(?:_[^/]+|styles|components)\\//.test(p),out;for(var i=0;i<assets.length;i++){var a=assets[i];if(p.indexOf(a[0])===0){out=alias(r,a[1]+p.slice(a[0].length),asset);if(out)return out;}}for(var j=0;j<prefixes.length;j++){var b=prefixes[j];if((b[0]!=='/marine-data'||!asset)&&p.indexOf(b[1]+'/')===0){out=alias(r,b[0]+p.slice(b[1].length),asset);if(out)return out;}}
 return r;}`;
   if(Buffer.byteLength(code)>10240)throw Error('Public route function exceeds CloudFront 10 KiB limit');
   return code;
