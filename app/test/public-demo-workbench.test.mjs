@@ -1137,13 +1137,13 @@ describe("public workbench demo source boundary", () => {
     try {
       root=PublicDemoWorkbench({catalog:CATALOG,geojson:COMMUNITY_GEOJSON,massgis:MASSGIS,fetchImpl:async()=>{reads++;throw Error("No provider on Home");}});
       document.body.append(root);
-      const map=root.querySelector(".opengeo-workbench");assert.ok(map);assert.equal(root.querySelector("#example-catalog"),null);
+      const map=root.querySelector(".opengeo-workbench");assert.ok(map);assert.equal(root.querySelector(".demo-catalog"),null);
       assert.equal(root.querySelector('a[href="https://studio.opengeo.tools/"]')?.textContent,"Open Studio ↗");
       assert.ok(root.querySelector('.public-demo-information a[href="/credits"]'));
       assert.ok(root.querySelector('a[href="/?view=catalog"]'));
       assert.equal(map.__opengeoLayers.length,1);
       dom.window.history.pushState(null,"","/?view=catalog");dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"));
-      assert.equal(root.querySelector(".opengeo-workbench"),null);assert.equal(root.querySelectorAll("[data-catalog-layer]").length,31);
+      assert.equal(root.querySelector(".opengeo-workbench"),null);assert.equal(root.querySelectorAll(".platform-catalog-resource-row").length,31);
       dom.window.history.pushState(null,"","/?view=examples");dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"));
       assert.ok(root.querySelector('a[href="https://studio.opengeo.tools/workspaces?view=data"]'));
       assert.ok(root.querySelector('a[href="https://studio.opengeo.tools/workspaces?view=publishing"]'));
@@ -1475,9 +1475,9 @@ describe("public workbench demo source boundary", () => {
       const root = PublicDemoWorkbench({catalog: CATALOG, geojson: COMMUNITY_GEOJSON, massgis: MASSGIS,
         fetchImpl: async () => {requests++;throw Error("Listing must remain metadata-only");}});
       dom.window.document.body.append(root);
-      assert.equal(root.querySelectorAll("#example-catalog [data-catalog-layer]").length, 31);
-      assert.match(root.querySelector("#example-catalog [role=status]").textContent, /31 of 31 Layers/);
-      root.querySelector('[data-catalog-layer="community-facilities"] a').click();
+      assert.equal(root.querySelectorAll(".platform-catalog-resource-row").length, 31);
+      assert.match(root.querySelector(".demo-catalog [role=status]").textContent, /31 matching records/);
+      root.querySelector('[data-dataset-id="community-facilities"] a').click();
       await waitFor(() => root.querySelector(".opengeo-workbench"));
       assert.equal(root.dataset.surface, "catalog-layer-preview");
       const workbench = root.querySelector(".opengeo-workbench");
@@ -2174,3 +2174,4 @@ async function checkGpxBrowser() {
   }catch(error){receipt.status='stopped';receipt.failure=error.message;if(page&&!page.isClosed()){receipt.visibleText=(await page.locator('body').innerText()).slice(-5000);await page.screenshot({path:resolve(output,'stopped.png')});}throw error;}
   finally{await browser.close();await server.close();receipt.browserClosed=true;receipt.elapsedMilliseconds=Date.now()-started;await persist();}
 }
+

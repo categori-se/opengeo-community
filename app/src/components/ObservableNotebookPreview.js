@@ -70,5 +70,6 @@ export function createObservableNotebookPreview(frame) {
     await active.ready;
     if (!current() || active !== session) return;
     active.port.postMessage({...payload, theme, revision: ++active.revision});
+    return payload.diagnostics ?? [];
   }};
 }

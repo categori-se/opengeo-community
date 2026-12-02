@@ -45,6 +45,13 @@ on:
       - app/test/feature-field-rules.test.mjs
       - app/test/gl-renderer-adapter.test.mjs
       - app/test/public-demo-workbench.test.mjs
+      - app/test/public-source-catalog.test.mjs
+      - app/test/public-source-examples.test.mjs
+      - app/test/public-demo-publication.test.mjs
+      - app/test/publication-site-configuration.test.mjs
+      - app/test/publication-site-settings.test.mjs
+      - app/test/publication-site-build.test.mjs
+      - app/test/framework-source-import.test.mjs
       - app/test/print-resolution.test.mjs
       - app/test/workbench-inspector-layout.test.mjs
       - app/test/workbench-help.test.mjs
@@ -62,6 +69,7 @@ on:
       - app/test/publication-preview-origins.test.mjs
       - schemas/**
       - services/api/src/**
+      - services/event-gate/**
       - services/api/tests/**
       - services/api/scripts/export_openapi.py
       - services/api/scripts/export_stac_ckan.py
@@ -117,6 +125,13 @@ on:
       - app/test/feature-field-rules.test.mjs
       - app/test/gl-renderer-adapter.test.mjs
       - app/test/public-demo-workbench.test.mjs
+      - app/test/public-source-catalog.test.mjs
+      - app/test/public-source-examples.test.mjs
+      - app/test/public-demo-publication.test.mjs
+      - app/test/publication-site-configuration.test.mjs
+      - app/test/publication-site-settings.test.mjs
+      - app/test/publication-site-build.test.mjs
+      - app/test/framework-source-import.test.mjs
       - app/test/print-resolution.test.mjs
       - app/test/workbench-inspector-layout.test.mjs
       - app/test/workbench-help.test.mjs
@@ -134,6 +149,7 @@ on:
       - app/test/publication-preview-origins.test.mjs
       - schemas/**
       - services/api/src/**
+      - services/event-gate/**
       - services/api/tests/**
       - services/api/scripts/export_openapi.py
       - services/api/scripts/export_stac_ckan.py
@@ -223,6 +239,9 @@ jobs:
           python-version: "3.14"
       - name: Prepare the shared Canvas SDK
         run: node app/scripts/build-openlayers-canvas-runtime.mjs
+      - name: Check site editing and controlled notebook save/reopen
+        run: >-
+          node --test --test-name-pattern='adds a page without replacing|edits site navigation|local adapter acceptance: cell edits|local adapter acceptance: Jupyter' app/test/framework-source-import.test.mjs
       - name: Check local runner boundaries without starting containers
         run: python -I -S scripts/test_integrated_local.py
       - name: Check Catalog save, map reopen, query authority and publication drafts
@@ -247,6 +266,12 @@ jobs:
             app/test/feature-field-rules.test.mjs \
             app/test/gl-renderer-adapter.test.mjs \
             app/test/public-demo-workbench.test.mjs \
+            app/test/public-source-catalog.test.mjs \
+            app/test/public-source-examples.test.mjs \
+            app/test/public-demo-publication.test.mjs \
+            app/test/publication-site-configuration.test.mjs \
+            app/test/publication-site-settings.test.mjs \
+            app/test/publication-site-build.test.mjs \
             app/test/print-resolution.test.mjs \
             app/test/workbench-inspector-layout.test.mjs \
             app/test/workbench-save-state.test.mjs \
@@ -359,6 +384,9 @@ jobs:
         run: python scripts/export_openapi.py --check
       - name: Check local publication storage and activation boundaries
         run: PYTHONPATH=src python ../../scripts/test_local_framework_publication.py
+      - name: Check on-demand event gate control and dispatch
+        run: python -m unittest discover -s services/event-gate -p 'test_*.py'
+        working-directory: .
       - name: Check workspace routes and metadata contracts
         run: |
           python -m pytest \
@@ -368,6 +396,7 @@ jobs:
             tests/test_mcp_tools.py \
             tests/test_analysis_jobs.py \
             tests/test_processing_dispatch.py \
+            tests/test_event_dispatch.py \
             tests/test_config.py \
             tests/test_observable_previews.py \
             tests/test_observable_source_routes.py \

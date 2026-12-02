@@ -2,6 +2,7 @@ import {upgradeMapDefinition} from './mapDefinition.js';
 import {placesForSave} from './kmlPlaces.js';
 import {projectPrintLayouts} from './printLayouts.js';
 import {publicItemUrl} from './staticItemSearch.js';
+import {restoreCatalogReference} from './publicSourceCatalog.js';
 
 export const BROWSER_PROJECT_FILE_BYTES = 2_000_000;
 
@@ -40,7 +41,9 @@ export function readBrowserProjectFile(text, {catalog = []} = {}) {
     } else if (layer.geojson?.type === 'FeatureCollection' && Array.isArray(layer.geojson.features)) {
       if (!['geojson-object', 'geojson-archive', 'geojson-inline', 'arcgis-feature-layer-snapshot'].includes(layer.sourceType)) throw Error(`The local source type for ${layer.title} is not supported.`);
     } else if (layer.browserCatalogId) {
-      if (!catalog.some(entry => entry.id === layer.browserCatalogId)) throw Error(`The catalog source for ${layer.title} is unavailable.`);
+      const entry=catalog.find(entry=>entry.id===layer.browserCatalogId);
+      if (!entry) throw Error(`The catalog source for ${layer.title} is unavailable.`);
+      if(entry.layer)restoreCatalogReference(layer,entry.layer);
     } else if (layer.sourceType === 'cog-raster') {
       // Match the public raster reader's admission without reading its source or
       // replacing the original URL, custody, rights or reference configuration.

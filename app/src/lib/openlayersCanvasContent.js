@@ -1,6 +1,8 @@
 import {validateMapFilter} from './mapFilter.js';
 import {BROWSER_PLATFORM_LIMITS} from './browserPlatform.js';
 import {normalizePlacesDocument, placesToGeojson, hasKmlGeometryControls} from './kmlPlaces.js';
+import {canvasRasterSource} from './canvasRasterSource.js';
+import {normalizeGraduatedStyle} from './thematicStyle.js';
 
 export const OPENLAYERS_CANVAS_VERSION = '10.10.0';
 export const OPENLAYERS_CANVAS_LIMITS = Object.freeze({features: 50000, positions: 500000});
@@ -11,7 +13,7 @@ export const OPENLAYERS_CANVAS_CAPTURE_LIMITS = Object.freeze({
   bytes: 8 * 1024 * 1024
 });
 export const OPENLAYERS_CANVAS_CAPABILITIES = Object.freeze({
-  navigation: true, identify: true, drawing: true, measurement: true, capture: true,
+  navigation: true, identify: true, drawing: true, measurement: true, capture: true, rasterDisplays: true,
   geojson: true, xyzBasemap: true, labels: 'system-font-layout',
   featureEditing: false, vectorTiles: false, pmtiles: false, terrain: false,
   globe: false, customGPU: false, maplibreStyle: false
@@ -19,7 +21,7 @@ export const OPENLAYERS_CANVAS_CAPABILITIES = Object.freeze({
 
 const geometryDepth = {Point: 0, MultiPoint: 1, LineString: 1, MultiLineString: 2, Polygon: 2, MultiPolygon: 3};
 const styleFields = new Set(['renderer', 'circleColor', 'circleRadius', 'fill', 'stroke', 'strokeWidth',
-  'radius', 'opacity', 'fillOpacityFactor', 'polygonMode']);
+  'radius', 'opacity', 'fillOpacityFactor', 'polygonMode', 'graduated', 'legendTitle', 'combinedAnalysis']);
 const vectorSources = new Set(['geojson-object', 'governed-dataset', 'arcgis-feature-layer-snapshot',
   'local-file', 'geojson', 'geojson-archive']);
 
@@ -114,6 +116,13 @@ export function openlayersCanvasCompatibility({layers = [], dataByLayerId, basem
     const geojson = canvasLayerData(dataByLayerId, layer?.layerId);
     if (!layer?.layerId || ids.has(layer.layerId)) add('identity', 'Layer identities must be distinct.');
     ids.add(layer?.layerId);
+    if(layer?.sourceType?.endsWith("-raster")){
+      try{if(!canvasRasterSource(layer))add("source","This raster source is unavailable in Canvas.");}
+      catch(error){add("raster-source",error.message);}
+      if(layer.styleReference)add("style-reference","The managed Style is retained; its raster mapping is unavailable.");
+      return {layerId:layer.layerId,title:layer.title,visible:layer.visible!==false,status:issues.length?"unavailable":"supported",issues,
+        ...(layer.exportAllowed===false?{exportAllowed:false}:{})};
+    }
     if (layer?.sourceType === 'kml-places') {
       const issue = canvasBasicPlacesIssue(layer, geojson);
       if (issue) add('places-content', issue);
@@ -139,7 +148,8 @@ export function openlayersCanvasCompatibility({layers = [], dataByLayerId, basem
     }
     if (layer?.styleReference) add('style-reference', 'This pinned Style needs a Canvas mapping; its original identity and definition are retained.');
     const style = layer?.style ?? {};
-    if (style.renderer && !['single', 'status'].includes(style.renderer)) add('style-renderer', 'This thematic Style is unavailable in the initial Canvas profile.');
+    if (style.renderer && !['single', 'status', 'graduated'].includes(style.renderer)) add('style-renderer', 'This thematic Style is unavailable in the initial Canvas profile.');
+    if(style.renderer==='graduated')try{normalizeGraduatedStyle(style.graduated);}catch{add('graduated-style','This graduated Style is invalid.');}
     if (Object.keys(style).some(key => !styleFields.has(key))) add('style-properties', 'This Style contains symbols or properties outside the initial Canvas profile.');
     if (['fill', 'stroke', 'circleColor'].some(key => style[key] !== undefined && typeof style[key] !== 'string')) add('style-expression', 'Expression-based Styles need a Canvas mapping.');
     if (['strokeWidth', 'circleRadius', 'radius'].some(key => style[key] !== undefined && (!Number.isFinite(style[key]) || style[key] < 0 || style[key] > 128))) add('style-dimension', 'This Style dimension is outside the supported Canvas range.');
@@ -249,8 +259,14 @@ export function canvasFeaturePaint(layer, feature, hasStatus = false) {
   if ((style.renderer ?? (hasStatus ? 'status' : 'single')) === 'status') {
     pointColor = {verified: '#16a34a', 'needs review': '#f59e0b', draft: '#64748b'}[feature?.properties?.status] ?? pointColor;
   }
+  let fill=style.fill;
+  if(style.renderer==='graduated'){
+    const graduated=normalizeGraduatedStyle(style.graduated),value=feature?.properties?.[graduated.field];
+    fill=typeof value==='number'&&Number.isFinite(value)?graduated.colors[graduated.breaks.filter(b=>value>=b).length]:graduated.noDataColor;
+    pointColor=fill;
+  }
   return {pointColor, radius: style.circleRadius ?? style.radius ?? 6,
-    fill: style.fill ?? '#22c55e', stroke: style.stroke ?? '#15803d',
+    fill: fill ?? '#22c55e', stroke: style.stroke ?? '#15803d',
     line: style.stroke ?? '#2563eb', strokeWidth: style.strokeWidth ?? 2,
     lineWidth: style.strokeWidth ?? 3, opacity,
     fillOpacity: opacity * (style.fillOpacityFactor ?? 0.45), outlineOnly: style.polygonMode === 'line'};

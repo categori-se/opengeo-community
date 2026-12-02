@@ -75,6 +75,32 @@ def fixture():
     )
 
 
+def test_plan_omits_withdrawn_current_siblings_and_preserves_nested_owner_and_new_edition():
+    args = fixture()
+    args["reserved_mounts"] += ("/bhutan/nested/",)
+    template = args["current_files"][-1]
+    for path in ("bhutan", "bhutan.html", "bhutan/", "bhutan/nested/index.html"):
+        args["current_files"].append(
+            {**template, "path": path, "objectKey": args["previous_prefix"] + "/" + path}
+        )
+    plan = plan_publication(**args, withdrawn_mounts=("/bhutan/", args["mount_path"]))
+    paths = {entry["path"] for entry in plan["files"]}
+    assert not {"bhutan", "bhutan.html", "bhutan/", "bhutan/index.html"} & paths
+    assert "bhutan/nested/index.html" in paths
+    assert "index.html" in paths
+    assert "analysis/noaa/index.html" in paths
+    assert plan["withdrawnMounts"] == ["/bhutan/"]
+
+
+@pytest.mark.parametrize(
+    "withdrawn",
+    ["/bhutan/", ("/unknown/",), ("/bhutan/",) * 2, ("/bhutan/",) * 2049, (None,)],
+)
+def test_plan_rejects_unbounded_or_unregistered_withdrawal_identity(withdrawn):
+    with pytest.raises(PublicationConflict, match="publication_withdrawn_mounts_invalid"):
+        plan_publication(**fixture(), withdrawn_mounts=withdrawn)
+
+
 def native_fixture(*, size=12, data=False, expanded=False):
     args = fixture()
     revision = {
@@ -829,6 +855,89 @@ class Edge:
         return {"targetPrefix": target, "status": "Deployed"}
 
 
+def test_publisher_omits_requested_current_siblings_without_replanning_or_copying_them():
+    async def run():
+        args = fixture()
+        repository, storage, edge = Repository(args), Storage(args), Edge()
+        repository.state["withdrawn_mounts"] = ["/bhutan/", args["mount_path"]]
+        storage.lose_response = False
+        edge.target = f"releases/framework-{args['review_id']}"
+        assert (
+            await publish_step(
+                args["review_id"],
+                repository=repository,
+                storage=storage,
+                edge=edge,
+                source_bucket="private",
+                public_bucket="public",
+            )
+            == "deployed"
+        )
+        assert repository.state["plan"]["withdrawnMounts"] == ["/bhutan/"]
+        assert storage.inventory_options == [(("/bhutan/",), args["reserved_mounts"])]
+        assert "bhutan/index.html" not in storage.inventory_reads
+        assert "analysis/noaa/index.html" in storage.inventory_reads
+        assert not any(path.startswith("bhutan/") for _, path in storage.written)
+
+    asyncio.run(run())
+
+
+def test_sealed_publisher_serializes_pending_request_then_refuses_confirmed_withdrawal():
+    async def run():
+        args = fixture()
+        repository, storage, edge = Repository(args), Storage(args), Edge()
+        storage.lose_response = False
+        edge.target = f"releases/framework-{args['review_id']}"
+        options = dict(
+            repository=repository,
+            storage=storage,
+            edge=edge,
+            source_bucket="private",
+            public_bucket="public",
+            maximum_files=1,
+        )
+        assert await publish_step(args["review_id"], **options) == "continue"
+        sealed = deepcopy(repository.state["plan"])
+        repository.state["withdrawn_mounts"] = ["/bhutan/"]
+        # A new request waits for this existing origin reservation, so the
+        # in-flight publisher can progress without claiming withdrawal success.
+        assert await publish_step(args["review_id"], **options) == "continue"
+        assert repository.state["plan"] == sealed
+        written = deepcopy(storage.written)
+        repository.confirmed_withdrawn_mounts.add("/bhutan/")
+        assert await publish_step(args["review_id"], **options) == "needs_attention"
+        assert storage.written == written
+        assert repository.state["plan"] == sealed
+        assert edge.calls == 0
+
+    asyncio.run(run())
+
+
+def test_resumed_plan_cannot_claim_omissions_but_include_withdrawn_owned_files():
+    async def run():
+        args = fixture()
+        repository, storage, edge = Repository(args), Storage(args), Edge()
+        plan = plan_publication(**args)
+        plan["withdrawnMounts"] = ["/bhutan/"]
+        repository.state.update(plan=plan, edge_snapshot={"etag": "old"})
+        assert (
+            await publish_step(
+                args["review_id"],
+                repository=repository,
+                storage=storage,
+                edge=edge,
+                source_bucket="private",
+                public_bucket="public",
+            )
+            == "needs_attention"
+        )
+        assert repository.state["error"] == "publication_withdrawn_mount_plan_invalid"
+        assert not storage.written
+        assert edge.calls == 0
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("withdrawal", [None, "before-copy", "after-copy"])
 def test_referenced_publisher_rechecks_current_authority_before_copy_and_activation(
     withdrawal,
@@ -964,7 +1073,7 @@ def test_chunks_resume_after_lost_storage_and_activation_responses(routed):
             if status == "deployed":
                 break
         assert statuses[-1] == "deployed"
-        assert "retry" in statuses
+        assert "continue" in statuses
         assert edge.calls == 2
         assert repository.released >= 4
         assert {prefix for prefix, path in storage.written} == {
@@ -998,206 +1107,6 @@ def test_revoked_authority_stops_before_any_remote_write():
             )
             == "needs_attention"
         )
-        assert not storage.written
-        assert edge.calls == 0
-
-    asyncio.run(run())
-
-
-def test_only_private_native_localized_output_gets_exact_immutable_html_entry():
-    for native, private in ((False, True), (True, False), (True, True)):
-        args = native_fixture() if native else fixture()
-        plan = plan_publication(**args, private_origin=private)
-        expected = f"/{plan['targetPrefix']}/analysis/noaa/index.html"
-        assert plan.get("editionPath") == (expected if native and private else None)
-
-
-@pytest.mark.parametrize("where", ["retained", "mount"])
-def test_reserved_release_namespace_cannot_shadow_or_expose_edition_delivery(where):
-    args = fixture()
-    if where == "retained":
-        file = args["current_files"][0]
-        file.update(
-            path="releases/unsafe/index.html", objectKey="releases/old/releases/unsafe/index.html"
-        )
-    else:
-        args.update(mount_path="/releases/", reserved_mounts=("/", "/releases/", "/bhutan/"))
-    with pytest.raises(PublicationConflict, match="publication_reserved_delivery_path"):
-        plan_publication(**args, private_origin=True)
-
-
-def test_native_publisher_persists_and_resumes_exact_index_delivery_with_real_edge_adapter():
-    async def run():
-        from test_framework_publication_aws import native_edge_fixture
-
-        args = native_fixture()
-        aws, origin, edge = native_edge_fixture()
-        aws.config.find("{*}Origins/{*}Items/{*}Origin/{*}OriginPath").text = "/releases/old"
-        repository, storage = Repository(args), Storage(args)
-        repository.state.update(
-            origin=origin,
-            **{
-                key: args[key] for key in ("build_request", "source_manifest", "input_distribution")
-            },
-        )
-        storage.private_origin = True
-        storage.lose_response = False
-        for expected in ("retry", "deployed"):
-            assert (
-                await publish_step(
-                    args["review_id"],
-                    repository=repository,
-                    storage=storage,
-                    edge=edge,
-                    source_bucket="private",
-                    public_bucket="public",
-                )
-                == expected
-            )
-        receipt = repository.state["receipt"]
-        assert receipt["editionPath"] == (
-            f"/releases/framework-{args['review_id']}/analysis/noaa/index.html"
-        )
-        assert aws.writes == 1
-
-    asyncio.run(run())
-
-
-@pytest.mark.parametrize("change", ["path", "snapshot", "proof"])
-def test_native_resume_rejects_unproven_immutable_entry_before_copy(change):
-    async def run():
-        args = native_fixture()
-        plan = plan_publication(**args, private_origin=True)
-        snapshot = {"editionPath": plan["editionPath"]}
-        if change == "path":
-            plan["editionPath"] = plan["editionPath"].replace("index.html", "other.html")
-        elif change == "snapshot":
-            snapshot["editionPath"] = None
-        else:
-            file = next(
-                item for item in plan["files"] if item["path"] == "analysis/noaa/index.html"
-            )
-            file["source"].pop("localizedOutput")
-        repository, storage = Repository(args), Storage(args)
-        repository.state.update(plan=plan, edge_snapshot=snapshot)
-        storage.private_origin = True
-        status = await publish_step(
-            args["review_id"],
-            repository=repository,
-            storage=storage,
-            edge=Edge(),
-            source_bucket="private",
-            public_bucket="public",
-        )
-        assert status == "needs_attention"
-        assert not storage.written
-
-    asyncio.run(run())
-
-
-def test_plan_omits_withdrawn_current_siblings_and_preserves_nested_owner_and_new_edition():
-    args = fixture()
-    args["reserved_mounts"] += ("/bhutan/nested/",)
-    template = args["current_files"][-1]
-    for path in ("bhutan", "bhutan.html", "bhutan/", "bhutan/nested/index.html"):
-        args["current_files"].append(
-            {**template, "path": path, "objectKey": args["previous_prefix"] + "/" + path}
-        )
-    plan = plan_publication(**args, withdrawn_mounts=("/bhutan/", args["mount_path"]))
-    paths = {entry["path"] for entry in plan["files"]}
-    assert not {"bhutan", "bhutan.html", "bhutan/", "bhutan/index.html"} & paths
-    assert "bhutan/nested/index.html" in paths
-    assert "index.html" in paths
-    assert "analysis/noaa/index.html" in paths
-    assert plan["withdrawnMounts"] == ["/bhutan/"]
-
-
-@pytest.mark.parametrize(
-    "withdrawn",
-    ["/bhutan/", ("/unknown/",), ("/bhutan/",) * 2, ("/bhutan/",) * 2049, (None,)],
-)
-def test_plan_rejects_unbounded_or_unregistered_withdrawal_identity(withdrawn):
-    with pytest.raises(PublicationConflict, match="publication_withdrawn_mounts_invalid"):
-        plan_publication(**fixture(), withdrawn_mounts=withdrawn)
-
-
-def test_publisher_omits_requested_current_siblings_without_replanning_or_copying_them():
-    async def run():
-        args = fixture()
-        repository, storage, edge = Repository(args), Storage(args), Edge()
-        repository.state["withdrawn_mounts"] = ["/bhutan/", args["mount_path"]]
-        storage.lose_response = False
-        edge.target = f"releases/framework-{args['review_id']}"
-        assert (
-            await publish_step(
-                args["review_id"],
-                repository=repository,
-                storage=storage,
-                edge=edge,
-                source_bucket="private",
-                public_bucket="public",
-            )
-            == "deployed"
-        )
-        assert repository.state["plan"]["withdrawnMounts"] == ["/bhutan/"]
-        assert storage.inventory_options == [(("/bhutan/",), args["reserved_mounts"])]
-        assert "bhutan/index.html" not in storage.inventory_reads
-        assert "analysis/noaa/index.html" in storage.inventory_reads
-        assert not any(path.startswith("bhutan/") for _, path in storage.written)
-
-    asyncio.run(run())
-
-
-def test_sealed_publisher_serializes_pending_request_then_refuses_confirmed_withdrawal():
-    async def run():
-        args = fixture()
-        repository, storage, edge = Repository(args), Storage(args), Edge()
-        storage.lose_response = False
-        edge.target = f"releases/framework-{args['review_id']}"
-        options = dict(
-            repository=repository,
-            storage=storage,
-            edge=edge,
-            source_bucket="private",
-            public_bucket="public",
-            maximum_files=1,
-        )
-        assert await publish_step(args["review_id"], **options) == "retry"
-        sealed = deepcopy(repository.state["plan"])
-        repository.state["withdrawn_mounts"] = ["/bhutan/"]
-        # A new request waits for this existing origin reservation, so the
-        # in-flight publisher can progress without claiming withdrawal success.
-        assert await publish_step(args["review_id"], **options) == "retry"
-        assert repository.state["plan"] == sealed
-        written = deepcopy(storage.written)
-        repository.confirmed_withdrawn_mounts.add("/bhutan/")
-        assert await publish_step(args["review_id"], **options) == "needs_attention"
-        assert storage.written == written
-        assert repository.state["plan"] == sealed
-        assert edge.calls == 0
-
-    asyncio.run(run())
-
-
-def test_resumed_plan_cannot_claim_omissions_but_include_withdrawn_owned_files():
-    async def run():
-        args = fixture()
-        repository, storage, edge = Repository(args), Storage(args), Edge()
-        plan = plan_publication(**args)
-        plan["withdrawnMounts"] = ["/bhutan/"]
-        repository.state.update(plan=plan, edge_snapshot={"etag": "old"})
-        assert (
-            await publish_step(
-                args["review_id"],
-                repository=repository,
-                storage=storage,
-                edge=edge,
-                source_bucket="private",
-                public_bucket="public",
-            )
-            == "needs_attention"
-        )
-        assert repository.state["error"] == "publication_withdrawn_mount_plan_invalid"
         assert not storage.written
         assert edge.calls == 0
 
@@ -1526,5 +1435,96 @@ def test_revocation_retains_structured_adapter_failure_without_unbounded_error_t
         assert repository.errors == ["publication_revocation_failed"]
         assert repository.complete_calls == edge.withdrawals == 0
         assert repository.origin_reserved == repository.review
+
+    asyncio.run(run())
+
+
+def test_only_private_native_localized_output_gets_exact_immutable_html_entry():
+    for native, private in ((False, True), (True, False), (True, True)):
+        args = native_fixture() if native else fixture()
+        plan = plan_publication(**args, private_origin=private)
+        expected = f"/{plan['targetPrefix']}/analysis/noaa/index.html"
+        assert plan.get("editionPath") == (expected if native and private else None)
+
+
+@pytest.mark.parametrize("where", ["retained", "mount"])
+def test_reserved_release_namespace_cannot_shadow_or_expose_edition_delivery(where):
+    args = fixture()
+    if where == "retained":
+        file = args["current_files"][0]
+        file.update(
+            path="releases/unsafe/index.html", objectKey="releases/old/releases/unsafe/index.html"
+        )
+    else:
+        args.update(mount_path="/releases/", reserved_mounts=("/", "/releases/", "/bhutan/"))
+    with pytest.raises(PublicationConflict, match="publication_reserved_delivery_path"):
+        plan_publication(**args, private_origin=True)
+
+
+def test_native_publisher_persists_and_resumes_exact_index_delivery_with_real_edge_adapter():
+    async def run():
+        from test_framework_publication_aws import native_edge_fixture
+
+        args = native_fixture()
+        aws, origin, edge = native_edge_fixture()
+        aws.config.find("{*}Origins/{*}Items/{*}Origin/{*}OriginPath").text = "/releases/old"
+        repository, storage = Repository(args), Storage(args)
+        repository.state.update(
+            origin=origin,
+            **{
+                key: args[key] for key in ("build_request", "source_manifest", "input_distribution")
+            },
+        )
+        storage.private_origin = True
+        storage.lose_response = False
+        for expected in ("retry", "deployed"):
+            assert (
+                await publish_step(
+                    args["review_id"],
+                    repository=repository,
+                    storage=storage,
+                    edge=edge,
+                    source_bucket="private",
+                    public_bucket="public",
+                )
+                == expected
+            )
+        receipt = repository.state["receipt"]
+        assert receipt["editionPath"] == (
+            f"/releases/framework-{args['review_id']}/analysis/noaa/index.html"
+        )
+        assert aws.writes == 1
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("change", ["path", "snapshot", "proof"])
+def test_native_resume_rejects_unproven_immutable_entry_before_copy(change):
+    async def run():
+        args = native_fixture()
+        plan = plan_publication(**args, private_origin=True)
+        snapshot = {"editionPath": plan["editionPath"]}
+        if change == "path":
+            plan["editionPath"] = plan["editionPath"].replace("index.html", "other.html")
+        elif change == "snapshot":
+            snapshot["editionPath"] = None
+        else:
+            file = next(
+                item for item in plan["files"] if item["path"] == "analysis/noaa/index.html"
+            )
+            file["source"].pop("localizedOutput")
+        repository, storage = Repository(args), Storage(args)
+        repository.state.update(plan=plan, edge_snapshot=snapshot)
+        storage.private_origin = True
+        status = await publish_step(
+            args["review_id"],
+            repository=repository,
+            storage=storage,
+            edge=Edge(),
+            source_bucket="private",
+            public_bucket="public",
+        )
+        assert status == "needs_attention"
+        assert not storage.written
 
     asyncio.run(run())

@@ -4,6 +4,8 @@ import {PublicationPanels} from './PublicationPanels.js';
 import {SourceFileExplorer} from './SourceFileExplorer.js';
 import {createFrameworkDraftPreview} from './FrameworkDraftPreview.js';
 import {publicationStarter} from '../lib/publicationDrafts.js';
+import {PublicationSiteSettings} from './PublicationSiteSettings.js';
+import {updateManagedSiteSource, pageRenamePlan, setMarkdownDraft} from '../lib/publicationSiteConfiguration.js';
 
 export const DEMO_PUBLICATION_IDLE_MS = 5 * 60 * 1000;
 export const DEMO_PUBLICATIONS = Object.freeze([
@@ -45,7 +47,7 @@ export function PublicDemoPublication({format = 'framework', idleMs = DEMO_PUBLI
   const header = node('header'); header.append(title, selector);
   const textarea = node('textarea'); textarea.ariaLabel = 'Publication source'; textarea.spellcheck = false;
   const selectedPath = node('span'); selectedPath.className = 'public-demo-publication-path';
-  const save = button('Save browser draft', () => {if (!selected) return; stash(); selected.revision++; selected.dirty = false; invalidate(); status.textContent = `Browser draft saved · revision ${selected.revision}. Nothing was uploaded.`;});
+  const save = button('Save browser draft', () => {if (!selected) return; if (siteSettings?.hasPendingChanges()) {status.textContent = 'Apply or reset your Site & pages changes before saving.'; return;} stash(); selected.revision++; selected.dirty = false; invalidate(); status.textContent = `Browser draft saved · revision ${selected.revision}. Nothing was uploaded.`;});
   const downloadSource = button('Download source', () => downloadTree());
   const editor = createEditor({textarea, onSave: () => save.click(), preview: node('section'), draftPreviewEnabled: false,
     getSourceContext: () => ({sourceRoot: '', readFile: readFile})});
@@ -70,6 +72,7 @@ export function PublicDemoPublication({format = 'framework', idleMs = DEMO_PUBLI
   const addressLabel = node('label', 'Simulated public path'); addressLabel.append(destination);
   const settings = node('section'); settings.append(node('h2', 'Public address'), addressLabel,
     node('p', 'Practice a distinct destination for each Publication. This setting creates no hosted URL. In Studio, an owner chooses a destination and approves the exact build.'));
+  const site = node('section');
   destination.addEventListener('input', () => {if (selected) {selected.path = destination.value; invalidate();}});
   const releaseStatus = node('p'); releaseStatus.setAttribute('role', 'status');
   const reviewBody = node('div');
@@ -90,6 +93,7 @@ export function PublicDemoPublication({format = 'framework', idleMs = DEMO_PUBLI
   const panels = PublicationPanels({panels: [
     {id: 'files', label: 'Files', render: () => files},
     {id: 'preview', label: 'Preview', render: () => {void renderPreview(); return preview;}},
+    {id: 'site', label: 'Site & pages', render: () => site},
     {id: 'publish', label: 'Publish', render: () => release},
     {id: 'settings', label: 'Settings', render: () => settings}
   ]});
@@ -97,11 +101,13 @@ export function PublicDemoPublication({format = 'framework', idleMs = DEMO_PUBLI
     {label: 'File', commands: [{label: 'New publication…', run: newPublication}, {label: 'New page…', run: () => newPage(explorer.folder ?? '')},
       {label: 'Save browser draft', run: () => save.click()}, {label: 'Download source', run: downloadTree}, {label: 'Reset demo', run: () => void reset('Demo reset.')} ]},
     {label: 'View', commands: [{label: 'Files', run: () => panels.selectPanel('files')}, {label: 'Preview', run: () => {panels.selectPanel('preview'); void renderPreview();}},
+      {label: 'Site & pages', run: () => panels.selectPanel('site')},
       {label: 'Release review', run: () => panels.selectPanel('publish')}, {label: 'Public address', run: () => panels.selectPanel('settings')} ]}
   ]});
   const actions = node('div'); actions.className = 'public-demo-publication-actions'; actions.append(save, downloadSource);
   root.append(header, notice, commands, actions, panels, status);
   let documents = [], selected = null, currentPath = null, review = null, compiled = null, epoch = 0, disposed = false, timer, lastActivity = now(), observer;
+  let siteSettings;
   const dialogs = new Set(), downloadUrls = new Set();
   selector.addEventListener('change', () => {stash(); select(documents.find(item => item.id === selector.value));});
   textarea.addEventListener('input', () => {
@@ -123,12 +129,51 @@ export function PublicDemoPublication({format = 'framework', idleMs = DEMO_PUBLI
     selected = value; selector.value = value.id; destination.value = value.path; editor.reset(); invalidate();
     frameworkPreview.dispose(); frame.removeAttribute('srcdoc');
     title.textContent = value.title; explorer.update([...value.files.keys()]); openFile(value.entry);
+    refreshSiteSettings();
     status.textContent = `Browser draft · ${DEMO_PUBLICATIONS.find(item => item.format === value.format).title}.`;
   }
   function openFile(path) {
     if (!selected?.files.has(path)) return;
     stash(); currentPath = path; textarea.value = selected.files.get(path); selectedPath.textContent = path;
     explorer.select(path); void editor.open(path, textarea.value);
+  }
+  function refreshSiteSettings() {
+    siteSettings = PublicationSiteSettings({onAddresses: () => panels.selectPanel('settings'), getContext: async () => {
+      if (!selected || disposed) throw Error('Open a browser draft first.');
+      stash(); const browserDocument = selected, sourceSignature = signature(), paths = [...browserDocument.files.keys()];
+      const assertCurrent = () => {
+        if (disposed || selected !== browserDocument || signature() !== sourceSignature || (currentPath && textarea.value !== browserDocument.files.get(currentPath))) {
+          throw Error('The browser draft changed. Reset site controls to keep newer edits.');
+        }
+      };
+      return {title: browserDocument.title, framework: browserDocument.format === 'framework', sourceRoot: '',
+        paths, entryPath: browserDocument.entry, assertCurrent, readText: async (path, {optional = false} = {}) => {
+          assertCurrent(); const content = browserDocument.files.get(path);
+          if (content === undefined && !optional) throw Error(`Source file is missing: ${path}`);
+          return content ?? null;
+        }};
+    }, apply: async ({context, settings: nextSettings, editedDrafts}) => {
+      context.assertCurrent();
+      if (context.paths.includes('observablehq.config.ts')) throw Error('Manage the TypeScript configuration in Files.');
+      const config = await context.readText('observablehq.config.js', {optional: true}) ?? 'export default {root:"."};\n';
+      const next = new Map(selected.files), renamed = new Map();
+      for (const page of nextSettings.pages.filter(page => page.sourcePath)) {
+        if (!context.paths.includes(page.sourcePath)) throw Error(`Source file is missing: ${page.sourcePath}`);
+        const move = pageRenamePlan({sourcePath: page.sourcePath, path: page.path, sourceRoot: '',
+          paths: [...context.paths, ...renamed.values()], entryPath: context.entryPath});
+        if (!move && !editedDrafts.includes(page.sourcePath)) continue;
+        if (page.sourcePath === context.entryPath && page.draft) throw Error('Keep the home page available.');
+        const original = await context.readText(page.sourcePath);
+        next.set(move?.to ?? page.sourcePath, editedDrafts.includes(page.sourcePath) ? setMarkdownDraft(original, page.draft) : original);
+        if (move) {renamed.set(move.from, move.to); next.set(move.from, setMarkdownDraft(move.redirect, page.draft)); page.sourcePath = move.to;}
+      }
+      next.set('observablehq.config.js', updateManagedSiteSource(config, nextSettings));
+      if (next.size > 32 || [...next.values()].reduce((sum, content) => sum + bytes(content), 0) > 2 * 1024 * 1024) throw Error('This demo allows 32 files and 2 MiB of source per Publication.');
+      context.assertCurrent(); selected.files = next; selected.dirty = true; invalidate();
+      explorer.update([...next.keys()]); if (currentPath) {textarea.value = next.get(currentPath); void editor.open(currentPath, textarea.value);}
+      status.textContent = 'Site and page changes applied to this browser draft. Save, preview and download your source to keep it.';
+    }});
+    site.replaceChildren(node('p', 'Practice website settings in this tab. Save and download your source to keep the settings; releases here are simulated.'), siteSettings);
   }
   function formDialog(label, render) {
     const dialog = node('dialog'); dialog.className = 'public-demo-publication-dialog'; dialog.ariaLabel = label;
@@ -228,6 +273,7 @@ export function PublicDemoPublication({format = 'framework', idleMs = DEMO_PUBLI
   }
   async function prepareReview() {
     if (!selected) return;
+    if (siteSettings?.hasPendingChanges()) {releaseStatus.textContent = 'Apply or reset your Site & pages changes before reviewing.'; return;}
     stash(); const path = destination.value.trim();
     if (!/^\/(?:[a-z0-9][a-z0-9-]*\/)*$/.test(path)) {releaseStatus.textContent = 'Choose a path such as /examples/my-publication/ or /.'; return;}
     if (selected.dirty) {releaseStatus.textContent = 'Save the browser draft before reviewing its exact source revision.'; return;}

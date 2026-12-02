@@ -20,6 +20,8 @@ flowchart LR
   A --> D["PostgreSQL / PostGIS<br/>Resources, revisions, permissions"]
   A --> S["Private versioned storage<br/>Originals, derivatives, saved source"]
   A --> Q["Explicit queued work"]
+  A -.-> G["Optional event gate<br/>Wake consumer and enqueue original command"]
+  G --> Q
   Q --> W["Spatial worker"]
   Q --> C["Build coordinator"]
   C --> I["Isolated compiler"]
@@ -35,6 +37,7 @@ flowchart LR
 | [API](../services/api/README.md) | Authenticate requests, check resource authority and coordinate durable operations. | Browser state and metadata never establish permission by themselves. |
 | [PostgreSQL/PostGIS](../database/README.md) | Resource identities, immutable revisions, spatial data, access rules and job state. | Data and history survive frontend or worker replacement. |
 | [GIS worker](../services/worker/README.md) | Validate uploaded bytes and create bounded spatial derivatives or rendered outputs. | Native parsers and queued work receive limited execution and storage authority. |
+| [Optional event gate](idle-event-workers.md) | Wake an existing Lambda SQS consumer for an authorized command and stop polling after drain. | Queue identity, exact invoke grants and control state remain separate from processing and database access. |
 | [Publication compiler](../services/observable-builder/README.md) | Compile an exact staged source revision into checksummed output. | Authored code runs without the coordinator's database or AWS credentials. |
 | [Build coordinator](../services/observable-coordinator/README.md) | Lease jobs, stage exact inputs, enforce compiler isolation and collect verified output. | Trusted storage and authorization checks stay outside authored code. |
 | [Preview bootstrap](../services/observable-preview/README.md) | Exchange a one-time capability for access to an exact private build path. | A private preview stays separate from public publication. |
@@ -149,6 +152,15 @@ receiving general table authority. It verifies exact input versions and bytes,
 runs bounded native tools, and commits output facts and job state together.
 Ordinary Catalog or map reads do not dispatch conversion or reclamation jobs.
 Source originals remain distinct from normalized working data and display output.
+
+For selected Lambda SQS consumers, the optional gate accepts an existing
+identity-only command, establishes a recovery check, enables the mapping and
+enqueues that unchanged command. The producer's shared dispatch hook preserves
+unmapped queues and visibility operations. Gates use no recurring idle schedule;
+worker claims, retries, concurrency and data permissions retain their own rules.
+The [configuration contract](idle-event-workers.md) describes account-owned
+resources, IAM scopes, safe cutover and rollback. Core installation does not
+enable this overlay automatically.
 
 The [worker README](../services/worker/README.md) describes input limits, parser
 isolation, derivative types and image checks. The

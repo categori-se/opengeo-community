@@ -86,13 +86,12 @@ describe("dedicated demo release boundary", () => {
       "utf8"
     );
     assert.match(builder, /\["lib\/browserPlatform\.js", "lib\/browserPlatform\.js"\]/);
-    assert.match(builder, /\["components\/OverviewControl\.js", "components\/OverviewControl\.js"\]/);
-    assert.match(builder, /\["geographic overview control", \/\^_import\\\/components\\\/OverviewControl/);
     assert.match(builder, /\["governed browser-platform contract", \/\^_import\\\/lib\\\/browserPlatform/);
   });
 
   it("allows MassGIS project metadata but excludes archived dataset bodies", () => {
     const reviewed = [
+      "_import/components/MapView.abc123.js",
       "_import/lib/massgisDemo.abc123.js",
       "_import/lib/publicDemoProject.abc123.js",
       "_import/lib/layerOrder.abc123.js",
@@ -108,6 +107,11 @@ describe("dedicated demo release boundary", () => {
       () => assertPublicArtifactBoundary(reviewed, "Public publication"),
       /Studio-only artifacts or routes/
     );
+    assert.throws(() => assertPublicArtifactBoundary(
+      [...reviewed, "auth-config.json", "_import/lib/auth.abc123.js"],
+      "Dedicated workbench demo",
+      {allowWorkbenchDemo: true}
+    ), /Studio-only artifacts or routes/);
     assert.throws(() => assertPublicArtifactBoundary(
       [...reviewed, "_file/data/massgis-massenviroscreen-2026-04-18-72003a49bbd9.geojson.7e280ab1.gz"],
       "Dedicated workbench demo",
@@ -412,10 +416,11 @@ describe("static release object limits", () => {
   });
 
   for (const surface of ["public", "demo"]) {
-    it(`keeps the ${surface} artifact limit at 900 for publication and rollback`, async t => {
-      const accepted = sizedManifest(surface, 900).manifest;
+    const limit = surface === "demo" ? 913 : 900;
+    it(`keeps the ${surface} artifact limit at ${limit} for publication and rollback`, async t => {
+      const accepted = sizedManifest(surface, limit).manifest;
       assert.equal(assertSurfaceReleaseManifest(accepted, surface), accepted);
-      const {manifest, options} = await fixture(t, surface, 901);
+      const {manifest, options} = await fixture(t, surface, limit + 1);
       assert.throws(() => assertSurfaceReleaseManifest(manifest, surface), /contract is invalid/);
       await assert.rejects(deployStaticRelease(options), new RegExp(`${surface} release contains too many files`));
     });

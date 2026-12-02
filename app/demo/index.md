@@ -17,7 +17,8 @@ const demoSurface = await loadStudioPage(async () => {
   );
   const facilities = await FileAttachment("./data/sample-public-facilities.geojson").json();
   const massgis = await FileAttachment("./data/massgis-enviroscreen.json").json();
-  return PublicDemoWorkbench({catalog: publicCatalog, geojson: facilities, massgis, mapFontAttachments});
+  const publicSources = (await FileAttachment("./data/public-source-examples.json").json()).entries;
+  return PublicDemoWorkbench({catalog: publicCatalog, geojson: facilities, massgis, publicSources, mapFontAttachments});
 });
 ```
 

@@ -13,6 +13,8 @@ import {PublicationPanels} from "./PublicationPanels.js";
 import {SourceFileExplorer} from "./SourceFileExplorer.js";
 import {PublicationCommands} from "./PublicationCommands.js";
 import {PublicationSourceHistory} from "./PublicationSourceHistory.js";
+import {PublicationSiteSettings} from "./PublicationSiteSettings.js";
+import {updateManagedSiteSource, pageRenamePlan, setMarkdownDraft} from "../lib/publicationSiteConfiguration.js";
 import {FrameworkProjectPreview} from "./FrameworkProjectPreview.js";
 import {PublicationCodeEditor} from "./PublicationCodeEditor.js";
 import {bindResizableSourcePanels} from "./ResizablePanels.js";
@@ -136,7 +138,7 @@ export function ProjectPublishingWorkspace({state, refresh, initialResourceTarge
       {label: 'Export source…', enabled: hasSource, run: () => command('export')}
     ]},
     {label: 'View', commands: [
-      ...['files', 'preview', 'publish', 'settings'].map(name => ({label: `Show ${name}`,
+      ...['files', 'preview', 'site', 'publish', 'settings'].map(name => ({label: name === 'site' ? 'Site & pages' : `Show ${name}`,
         enabled: () => Boolean(selectedCard()?.runPublicationCommand), run: () => command(name)})),
       {label: 'Toggle explorer', enabled: hasSource, run: () => command('explorer')},
       {label: 'Version history', enabled: hasSource, run: () => command('history')}
@@ -430,13 +432,14 @@ function observableSourceProjectCard(state, refresh, site, sourceProject, legacy
   let addressSettings = null;
   const editable = canManage(state);
   const draftSurface = editable ? 'draft' : undefined;
-  const draftEditor = () => sourceEditor ??= observableRevisionEditor(state, refresh, sourceProject, legacyConverter);
-  const panels = PublicationPanels({onSelect: id => sourceEditor?.setPreviewOnly(id === 'preview'), panels: [
+  const draftEditor = () => sourceEditor ??= observableRevisionEditor(state, refresh, sourceProject, legacyConverter, () => card.runPublicationCommand("addresses"));
+  const panels = PublicationPanels({onSelect: id => sourceEditor?.setEditorMode(id), panels: [
     {id: "files", label: "Files", surface: draftSurface, render: () => editable
       ? draftEditor()
       : text("p", "Your access is read-only. Ask a project editor to revise the source.")},
     {id: "preview", label: "Preview", surface: draftSurface,
       render: () => editable ? draftEditor() : frameworkPreviewWorkspace(state, sourceProject)},
+    ...(editable ? [{id:'site',label:'Site & pages',surface:draftSurface,render:draftEditor}] : []),
     {id: "publish", label: "Publish", render: () => (publicationReleases = FrameworkPublications({adapter: state.adapter,
       projectId: state.project.id, sourceProjectId: sourceProject.id, mode: 'releases',
       onConfigure: () => card.runPublicationCommand('addresses')}))},
@@ -480,7 +483,7 @@ function observableSourceProjectCard(state, refresh, site, sourceProject, legacy
     if (name === 'addresses') {
       panels.selectPanel('settings'); addressSettings.open = true;
       addressSettings.querySelector('summary').focus();
-    } else if (['files', 'preview', 'publish', 'settings'].includes(name)) panels.selectPanel(name);
+    } else if (['files', 'preview', 'site', 'publish', 'settings'].includes(name)) panels.selectPanel(name);
     else if (canManage(state)) {panels.selectPanel('files'); sourceEditor.runPublicationCommand(name);}
   };
   card.addEventListener('opengeo-publication-destinations-changed', event => publicationReleases?.refreshStatus(event.detail));
@@ -508,7 +511,7 @@ function frameworkPreviewWorkspace(state, sourceProject) {
   return card;
 }
 
-function observableRevisionEditor(state, refresh, sourceProject, legacyConverter) {
+function observableRevisionEditor(state, refresh, sourceProject, legacyConverter, onAddresses) {
   const fieldset = document.createElement("fieldset");
   fieldset.className = "observable-source-revision-editor";
   fieldset.append(text("legend", "Source files"));
@@ -649,6 +652,7 @@ function observableRevisionEditor(state, refresh, sourceProject, legacyConverter
   editorFeedback.hidden = true;
   /** @type {Array<{relativePath: string, blob: Blob, contentType: string}>} */
   let workingFiles = [];
+  let siteSettings = null;
   const newAttachmentReader = () => createFrameworkAttachmentReader({adapter: state.adapter,
     projectId: state.project.id, sourceProjectId: sourceProject.id,
     getBindings: () => dataAttachments, getFiles: () => workingFiles, getReferencedFiles: () => referencedFiles});
@@ -687,7 +691,7 @@ function observableRevisionEditor(state, refresh, sourceProject, legacyConverter
     return {context: Object.freeze({...contextProviders, token, organization})};
   })().catch(error => ({error})) : Promise.resolve({context: null});
   let autosaveTimer = null, autosavePaused = false, draftDirty = false;
-  fieldset.shouldBlockMetadata = () => draftDirty || committing || loadingSavedDraft || importGeneration !== null;
+  fieldset.shouldBlockMetadata = () => draftDirty || committing || loadingSavedDraft || importGeneration !== null || Boolean(siteSettings?.hasPendingChanges());
   const notifyContentState = () => fieldset.dispatchEvent(new fieldset.ownerDocument.defaultView.Event("opengeo-publication-content-state", {bubbles:true}));
   const clearAutosave = () => { clearTimeout(autosaveTimer); autosaveTimer = null; };
   const scheduleAutosave = () => {
@@ -1354,6 +1358,7 @@ function observableRevisionEditor(state, refresh, sourceProject, legacyConverter
     || typeof state.adapter.readObservableSourceRevisionFile !== "function";
   reopen.addEventListener("click", async () => {
     if (committing || !draftEditorCurrent() || blockPublicationMetadata(fieldset.closest(".project-site-card") ?? fieldset)) return;
+    if (siteSettings?.hasPendingChanges()) {feedback.textContent='Apply or reset the site controls before reloading this draft.';return;}
     loadingSavedDraft = true; notifyContentState();
     clearAutosave();
     const generation = ++treeGeneration;
@@ -1441,6 +1446,7 @@ function observableRevisionEditor(state, refresh, sourceProject, legacyConverter
   );
   async function saveDraft(automatic = false) {
     if (committing || blockPublicationMetadata(fieldset.closest(".project-site-card") ?? fieldset)) return;
+    if (siteSettings?.hasPendingChanges()) {feedback.textContent="Apply site changes to the working draft before saving.";return;}
     clearAutosave();
     if (automatic && (!draftDirty || autosavePaused || !fieldset.isConnected)) return;
     committing = true;
@@ -1693,17 +1699,72 @@ function observableRevisionEditor(state, refresh, sourceProject, legacyConverter
   editor.append(codeEditor.tabs, breadcrumb, sourceFile, sourceText, codeEditor.cells, codeEditor.element, codeEditor.status, editorFeedback, notebookReview.element);
   layout.append(sidebar, editor, codeEditor.preview);
   sourcePanels = bindResizableSourcePanels({shell: layout, explorer: sidebar, editor, preview: codeEditor.preview, onResize: () => codeEditor.layout()});
-  fieldset.append(toolbar, mapInsert, selected, layout, trays, feedback);
-  let previewOnly = false, mapInsertHidden = mapInsert.hidden;
-  fieldset.setPreviewOnly = value => {
-    if (value === previewOnly) return;
-    previewOnly = value;
-    fieldset.classList.toggle('publication-live-preview', value);
-    if (value) {mapInsertHidden = mapInsert.hidden; mapInsert.hidden = true;}
-    else mapInsert.hidden = mapInsertHidden;
-    editor.hidden = toolbar.hidden = selected.hidden = trays.hidden = value;
-    fieldset.querySelector('legend').textContent = value ? 'Live preview' : 'Source files';
-    if (value) codeEditor.showDraft();
+  siteSettings = PublicationSiteSettings({onAddresses, getContext: async () => {
+    if (!draftEditorCurrent() || !canManage(state) || committing || revisionCommitted || importGeneration !== null) throw Error('Open the current editable draft first.');
+    saveActiveText();
+    const generation = treeGeneration, files = [...workingFiles], sourceRoot = publicationSourceRoot(entry.control.value, files.map(f => f.relativePath));
+    const assertCurrent = () => {
+      if (!draftEditorCurrent() || !canManage(state) || generation !== treeGeneration || committing || revisionCommitted || importGeneration !== null) throw Error('The publication draft or account changed. Reopen Site & pages to keep newer edits.');
+    };
+    const readText = async (path, {optional = false} = {}) => {
+      assertCurrent(); const record = files.find(f => f.relativePath === path);
+      if (!record && optional) return null;
+      if (!record) throw Error(`Source file unavailable: ${path}`);
+      if (!record.blob) {if (!savedFileLoader) throw Error('Open the saved draft first.');await savedFileLoader(record);}
+      assertCurrent(); const value = await record.blob.text();
+      const prefix = new Uint8Array(await record.blob.slice(0,3).arrayBuffer());assertCurrent();
+      return prefix[0]===0xef&&prefix[1]===0xbb&&prefix[2]===0xbf ? '\ufeff'+value : value;
+    };
+    return {title:title.control.value, framework:entry.control.value.endsWith('.md'), sourceRoot, paths:files.map(f=>f.relativePath),
+      entryPath:entry.control.value, assertCurrent, readText};
+  }, apply: async ({context,settings,editedDrafts}) => {
+    context.assertCurrent();
+    if (context.paths.includes('observablehq.config.ts')) throw Error('Keep the TypeScript configuration in Files; adding a second configuration would be ambiguous.');
+    const config = await context.readText('observablehq.config.js', {optional:true}) ?? `export default {root:${JSON.stringify(context.sourceRoot || '.') }};\n`;
+    const patches = new Map([['observablehq.config.js', {relativePath:'observablehq.config.js',contentType:'text/javascript',
+      blob:new Blob([updateManagedSiteSource(config,settings)],{type:'text/javascript'})}]]);
+    const renamed = new Map();
+    for (const page of settings.pages.filter(p=>p.sourcePath)) {
+      if (!context.paths.includes(page.sourcePath)) throw Error(`Page source unavailable: ${page.sourcePath}`);
+      const move = pageRenamePlan({sourcePath:page.sourcePath,path:page.path,sourceRoot:context.sourceRoot,
+        paths:[...context.paths,...renamed.values()],entryPath:context.entryPath});
+      if (!move && !editedDrafts.includes(page.sourcePath)) continue;
+      if (page.sourcePath === context.entryPath && page.draft) throw Error('Keep the home page available; keep the entire publication private by saving without publishing.');
+      const original = await context.readText(page.sourcePath);
+      const updated = editedDrafts.includes(page.sourcePath) ? setMarkdownDraft(original,page.draft) : original;
+      const path = move?.to ?? page.sourcePath;
+      patches.set(path,{relativePath:path,contentType:'text/markdown',blob:new Blob([updated],{type:'text/markdown'})});
+      if (move) {
+        renamed.set(move.from,move.to);page.sourcePath=move.to;
+        patches.set(move.from,{relativePath:move.from,contentType:'text/markdown',blob:new Blob([setMarkdownDraft(move.redirect,page.draft)],{type:'text/markdown'})});
+      }
+    }
+    // The navigation and page statuses are committed together through Save draft.
+    patches.get('observablehq.config.js').blob = new Blob([updateManagedSiteSource(config,settings)],{type:'text/javascript'});
+    normalizeObservableSourceFiles([...patches.values()]);
+    const next = [...workingFiles.map(file=>patches.get(file.relativePath)??file),
+      ...[...patches.values()].filter(file=>!workingFiles.some(old=>old.relativePath===file.relativePath))];
+    if (next.length > 128 || next.reduce((bytes,file)=>bytes+(file.blob?.size??file.sizeBytes),0)>16_777_216) throw Error('The source tree exceeds its file or byte limit. Move data to registered attachments before saving.');
+    normalizeObservableRevisionAttachments(dataAttachments,[...next,...referencedFiles]);
+    context.assertCurrent();++treeGeneration;
+    renderWorkingFiles(next,'Site settings applied to working draft',{deferred:true});markDraftChanged();
+    feedback.textContent='Site settings and page changes are in this draft. Save, preview and review before publishing.';
+  }});
+  siteSettings.hidden=true;
+  fieldset.append(toolbar, mapInsert, selected, layout, trays, siteSettings, feedback);
+  let editorMode = 'files', mapInsertHidden = mapInsert.hidden;
+  fieldset.setEditorMode = mode => {
+    if (mode === editorMode) return;
+    if (editorMode === 'files') mapInsertHidden = mapInsert.hidden;
+    editorMode = mode;
+    const previewOnly = mode === 'preview', siteOnly = mode === 'site';
+    fieldset.classList.toggle('publication-live-preview', previewOnly);
+    mapInsert.hidden = previewOnly || siteOnly ? true : mapInsertHidden;
+    editor.hidden = selected.hidden = trays.hidden = previewOnly || siteOnly;
+    toolbar.hidden = previewOnly;
+    layout.hidden = siteOnly;siteSettings.hidden = !siteOnly;
+    fieldset.querySelector('legend').textContent = previewOnly ? 'Live preview' : siteOnly ? 'Site & pages' : 'Source files';
+    if (previewOnly) codeEditor.showDraft();
   };
   fieldset.runPublicationCommand = name => {
     if (name === 'save') submit.click();

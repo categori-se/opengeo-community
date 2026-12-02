@@ -11,8 +11,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /srv/opengeo
 
 RUN apk add --no-cache --upgrade \
-    'libcrypto3=3.5.9-r0' \
-    'libssl3=3.5.9-r0'
+    'libcrypto3=3.5.9-r1' \
+    'libssl3=3.5.9-r1'
 
 RUN addgroup -S -g 10001 opengeo \
     && adduser -S -D -H -u 10001 -G opengeo -s /sbin/nologin opengeo
@@ -43,7 +43,9 @@ RUN python -m pip install --no-cache-dir --require-hashes --requirement requirem
 # Keep OS-only updates from reinstalling unchanged Python dependencies.
 RUN apk add --no-cache --upgrade \
     'libuuid=2.41.6-r1' \
-    'sqlite-libs=3.53.4-r0'
+    'sqlite-libs=3.53.4-r0' \
+    'musl-utils=1.2.5-r24' \
+    'zlib=1.4-r0'
 
 COPY src ./src
 

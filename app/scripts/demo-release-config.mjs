@@ -6,12 +6,12 @@ import {CESIUM_FONT_ROOT, CESIUM_FONT_SHA256} from '../src/lib/cesiumLabels.js';
 import {MAPBOX_RUNTIME} from '../src/lib/mapboxRuntime.js';
 import {withoutRendererFrameBehavior} from './studio-edge-boundary.mjs';
 
-// The accepted Overview adds its JavaScript and gzip to the measured 427-file core.
-// The 429-file cap matches that corrected core; renderer inventory is separate.
-// The core cap is 24 MiB; exact renderer inventory/14 MiB and PWA/startup
-// budgets are unchanged.
+// The December1 Studio parity candidate has 513 core files /32,866,898 bytes,
+// including the optional local publication editor and public evidence assets.
+// Renderer files retain their independent exact inventory and14MiB ceiling.
+// Private application routes/configuration remain forbidden below.
 export const BROWSER_DEMO_LIMITS = Object.freeze({
-  coreFiles: 430, coreBytes: 24 * 1024 * 1024,
+  coreFiles: 513, coreBytes: 32 * 1024 * 1024,
   rendererFiles: 400, rendererBytes: 14 * 1024 * 1024
 });
 

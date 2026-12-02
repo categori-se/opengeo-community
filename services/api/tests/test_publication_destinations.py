@@ -95,8 +95,8 @@ def test_explicit_hosts_select_only_their_paired_adapters():
 def test_existing_dotted_origin_id_is_preserved_in_multi_host_configuration():
     existing = replace(
         TARGETS[0],
-        distribution_id="E35IMG4BMV4YSZ",
-        origin_id="opengeo.tools.s3.us-east-1.amazonaws.com-mnkd5ulkkgh",
+        distribution_id="E1234567890ABC",
+        origin_id="example-publications.s3.us-east-1.amazonaws.com-example",
     )
     configured = router((existing, TARGETS[1]))
     assert configured.resolve(asdict(existing))[0] == "opengeo.tools"
@@ -178,6 +178,14 @@ def test_deployment_configuration_is_opt_in_and_preserves_legacy_target():
 def test_invalid_configuration_never_silently_falls_back(records):
     with pytest.raises(ValueError, match="Invalid publication destination configuration"):
         configured_destination_router(object(), settings(records))
+
+
+def test_configured_birds_preview_cannot_be_used_as_a_publication_destination():
+    records = [asdict(item) for item in TARGETS]
+    config = settings(json.dumps(records))
+    config.observable_public_birds_preview_origin = "https://example.org"
+    with pytest.raises(ValueError, match="Invalid publication destination configuration"):
+        configured_destination_router(object(), config)
 
 
 def test_operator_protected_hosts_extend_non_removable_studio_protection():
@@ -344,3 +352,22 @@ def test_production_constructs_router_from_settings_before_processing(monkeypatc
     with pytest.raises(ValueError):
         asyncio.run(controller._production({}))
     process.assert_not_awaited()
+
+
+@pytest.mark.parametrize("status,delay", [("continue", 0), ("retry", 60), ("busy", 300), ("needs_attention", 300), ("deployed", None)])
+def test_publication_queue_resumes_progress_without_shortening_failure_backoff(monkeypatch, status, delay):
+    from opengeo_api import framework_publication_controller as controller
+
+    publish = AsyncMock(return_value=status)
+    monkeypatch.setattr(controller, "publish_step", publish)
+    queue = SimpleNamespace(change_visibility=AsyncMock())
+    command = {"schema": "opengeo.framework-publication.command.1.0.0", "review_id": str(UUID(int=1))}
+    result = asyncio.run(controller.process_publication_queue(
+        {"Records": [{"messageId": "one", "receiptHandle": "receipt", "body": json.dumps(command)}]},
+        settings=settings(), repository=object(), storage=object(), edge=object(), queue=queue))
+    if delay is None:
+        assert result == {"batchItemFailures": []}
+        queue.change_visibility.assert_not_awaited()
+    else:
+        assert result == {"batchItemFailures": [{"itemIdentifier": "one"}]}
+        queue.change_visibility.assert_awaited_once_with("receipt", delay)

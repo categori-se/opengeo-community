@@ -216,9 +216,11 @@ export function PublicationCodeEditor({textarea, onSave, getFrameworkContext, ge
       note.textContent = 'Updating notebook…';
       try {
         const context = (getSourceContext ?? getFrameworkContext)?.();
-        await notebookPreview.render({source: value, path, readFile: context?.readFile ?? (() => {throw Error('Open the notebook attachments with its source files.');}),
+        const diagnostics = await notebookPreview.render({source: value, path, readFile: context?.readFile ?? (() => {throw Error('Open the notebook attachments with its source files.');}),
           theme: dark ? 'dark' : 'light', isCurrent: () => !disposed && token === previewEpoch});
-        if (!disposed && token === previewEpoch) note.textContent = 'Local draft · reactive cells · network disabled';
+        if (!disposed && token === previewEpoch) note.textContent = diagnostics?.length
+          ? `Local draft · ${diagnostics.length} ${diagnostics.length === 1 ? 'cell needs' : 'cells need'} attention · see preview errors`
+          : 'Local draft · reactive cells · network disabled';
       } catch (error) {
         if (disposed || token !== previewEpoch) return;
         notebookPreview.dispose(); note.textContent = `Preview unavailable: ${error.message}`;

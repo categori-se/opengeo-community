@@ -1,0 +1,321 @@
+{
+  "schema_version": "opengeo.camera-trap-public-pilot.1",
+  "source": {
+    "name": "Snapshot Serengeti",
+    "provider": "Snapshot Serengeti / Snapshot Safari; distributed by LILA BC",
+    "page_url": "https://lila.science/datasets/snapshot-serengeti",
+    "citation": "Swanson AB, Kosmala M, Lintott CJ, Simpson RJ, Smith A, Packer C (2015). Snapshot Serengeti, high-frequency annotated camera trap images of 40 mammalian species in an African savanna. Scientific Data 2:150026. https://doi.org/10.1038/sdata.2015.26"
+  },
+  "license": {
+    "id": "CDLA-Permissive-1.0",
+    "url": "https://cdla.dev/permissive-1-0/"
+  },
+  "annotation_warning": "Source labels are only reliable at the sequence level. A labeled animal need not occur in every frame. These are source annotations, not verified per-image truth or model predictions.",
+  "privacy": "Public metadata omits original image/sequence IDs, filenames, camera identifiers, capture times and precise locations. Originals and provenance remain in project-owned private custody. Images were visually screened by an assistant; no species-review decisions or model outputs were fabricated.",
+  "sequences": [
+    {
+      "id": "seq-001",
+      "labels": [
+        "empty"
+      ],
+      "label_scope": "sequence",
+      "images": [
+        {
+          "id": "img-001",
+          "src": "images/img-001.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "2e0e853c46b40b526cba3f5de898d4c019bd864b2d1ad31cfae45301d4ca0bd7",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        },
+        {
+          "id": "img-002",
+          "src": "images/img-002.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "e280d8a4dc1c25e322d8cd130158f7547382e23fe6f6d91fc90e74fc51546389",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        },
+        {
+          "id": "img-003",
+          "src": "images/img-003.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "b81de6562e583d11de3e995af06a672bbcd580357e936f26c4c05fa464326399",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        }
+      ],
+      "review": {
+        "status": "unreviewed",
+        "reviewer": null,
+        "model_output": null
+      }
+    },
+    {
+      "id": "seq-002",
+      "labels": [
+        "wildebeest"
+      ],
+      "label_scope": "sequence",
+      "images": [
+        {
+          "id": "img-004",
+          "src": "images/img-004.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "303813bf3244d906a8f76a2a95d8ef213d45dfe6e5aa27a78c389ae74ea9ff99",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        },
+        {
+          "id": "img-005",
+          "src": "images/img-005.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "bc4fc096cb64b2a61066e34e336cc3abc268c9101b3372b95603e03019d312a4",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        },
+        {
+          "id": "img-006",
+          "src": "images/img-006.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "e07bdb0c0231de09a74268c1457718e75567da4b67195803b01ae446edc777f8",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        }
+      ],
+      "review": {
+        "status": "unreviewed",
+        "reviewer": null,
+        "model_output": null
+      }
+    },
+    {
+      "id": "seq-003",
+      "labels": [
+        "zebra"
+      ],
+      "label_scope": "sequence",
+      "images": [
+        {
+          "id": "img-007",
+          "src": "images/img-007.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "8278283e3dbe5296a19f7d4c3bea5ca6ed4fbbb940cf9195d22f6644dd10ef01",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        },
+        {
+          "id": "img-008",
+          "src": "images/img-008.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "7b4b081ce2cb24512997b752a7f0021b96e362aa59483ad29239272280f88437",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        },
+        {
+          "id": "img-009",
+          "src": "images/img-009.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "872ec32c4c5f0f3157e796ed537e1f3fa2d1bb8a7a700a079c2744352fd0539a",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        }
+      ],
+      "review": {
+        "status": "unreviewed",
+        "reviewer": null,
+        "model_output": null
+      }
+    },
+    {
+      "id": "seq-004",
+      "labels": [
+        "gazellethomsons"
+      ],
+      "label_scope": "sequence",
+      "images": [
+        {
+          "id": "img-010",
+          "src": "images/img-010.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "0445a0c1aefbe280e6a641de93a0e96399aef089fd1f4e0ec08ab72e3e8fda74",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        },
+        {
+          "id": "img-011",
+          "src": "images/img-011.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "5dafd12a6e789ee7c632b7e81f6d4a766a3e1f76ed6287f4ba9a5cb496b11454",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        },
+        {
+          "id": "img-012",
+          "src": "images/img-012.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "79727c8796630789e2e6df2b8fd377b20f3f88fda39f30bbc38c6f1b580b70db",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        }
+      ],
+      "review": {
+        "status": "unreviewed",
+        "reviewer": null,
+        "model_output": null
+      }
+    },
+    {
+      "id": "seq-005",
+      "labels": [
+        "elephant"
+      ],
+      "label_scope": "sequence",
+      "images": [
+        {
+          "id": "img-013",
+          "src": "images/img-013.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "5ea1025aa28a67d970463f92a2cede737012bd7604daf73ba867d28501d134c2",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        },
+        {
+          "id": "img-014",
+          "src": "images/img-014.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "b1a2917d3f25c9efd7b4e10334c4351f643ad579c89efd28dfa15f3f53eb172e",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        },
+        {
+          "id": "img-015",
+          "src": "images/img-015.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "1fb2c94a46acb0ef3c3cd5d6b768b0e516f426547126759da9867f4b341da43f",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        }
+      ],
+      "review": {
+        "status": "unreviewed",
+        "reviewer": null,
+        "model_output": null
+      }
+    },
+    {
+      "id": "seq-006",
+      "labels": [
+        "giraffe"
+      ],
+      "label_scope": "sequence",
+      "images": [
+        {
+          "id": "img-016",
+          "src": "images/img-016.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "2bcdf518d9f91ea5e5fbdbb88385ca9732e9149bff227e77410dc624f9129aba",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        },
+        {
+          "id": "img-017",
+          "src": "images/img-017.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "0c09ac5f18de5e83519f997d531bdf7cedf026f0b131171180a5dade2f89455c",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        },
+        {
+          "id": "img-018",
+          "src": "images/img-018.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "38b7b0967bf38866516f7c87273e0199fc6f29e8423812c80560bd95518322a0",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        }
+      ],
+      "review": {
+        "status": "unreviewed",
+        "reviewer": null,
+        "model_output": null
+      }
+    },
+    {
+      "id": "seq-007",
+      "labels": [
+        "buffalo"
+      ],
+      "label_scope": "sequence",
+      "images": [
+        {
+          "id": "img-019",
+          "src": "images/img-019.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "e3ea854bb1689ff2618f3efb3062dc2c7fc2b88bf4f9e7d400e2b0d136dd5629",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        },
+        {
+          "id": "img-020",
+          "src": "images/img-020.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "8502493f6a2ce4fab42917e40dd3881932f37bdc21a6bf5f44b2e2d6699cffb0",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        },
+        {
+          "id": "img-021",
+          "src": "images/img-021.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "26c4387cc807db3642e514030e2c2f69e77edc5d1a792fb8b4d7ad12cc006758",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        }
+      ],
+      "review": {
+        "status": "unreviewed",
+        "reviewer": null,
+        "model_output": null
+      }
+    },
+    {
+      "id": "seq-008",
+      "labels": [
+        "impala"
+      ],
+      "label_scope": "sequence",
+      "images": [
+        {
+          "id": "img-022",
+          "src": "images/img-022.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "38858306b09ad56edaa1ae10ec8f6b036b86c4d0e95b538880ad0b3538c21c4b",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        },
+        {
+          "id": "img-023",
+          "src": "images/img-023.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "1a0ce00d884ead2056697edbaa2589522326e10f8a336b4c9891a3c6c4c62126",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        },
+        {
+          "id": "img-024",
+          "src": "images/img-024.jpg",
+          "width": 1200,
+          "height": 876,
+          "sha256": "192b36aa059fcea145afe8f469c35feb617387f32484fb2451bbc22ab62567c2",
+          "modifications": "Changed by OpenGeo.Tools: bottom 8% cropped to remove camera/capture-time overlays; resized and re-encoded JPEG; embedded metadata removed; visible modification and attribution band added below the photograph."
+        }
+      ],
+      "review": {
+        "status": "unreviewed",
+        "reviewer": null,
+        "model_output": null
+      }
+    }
+  ]
+}

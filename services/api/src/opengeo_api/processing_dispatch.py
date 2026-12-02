@@ -413,6 +413,10 @@ class AwsSqsRenderDispatcher:
         )
 
     def _queue_request(self, fields: dict[str, str]) -> ElementTree.Element:
+        from opengeo_api.event_dispatch import dispatch_via_event_gate
+        accepted = dispatch_via_event_gate(self, fields)
+        if accepted is not None:
+            return accepted
         body = urlencode({**fields, "Version": "2012-11-05"}).encode()
         payload_hash = hashlib.sha256(body).hexdigest()
         timestamp = self._now().astimezone(UTC)
