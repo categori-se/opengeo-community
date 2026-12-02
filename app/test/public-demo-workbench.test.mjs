@@ -1137,13 +1137,13 @@ describe("public workbench demo source boundary", () => {
     try {
       root=PublicDemoWorkbench({catalog:CATALOG,geojson:COMMUNITY_GEOJSON,massgis:MASSGIS,fetchImpl:async()=>{reads++;throw Error("No provider on Home");}});
       document.body.append(root);
-      const map=root.querySelector(".opengeo-workbench");assert.ok(map);assert.equal(root.querySelector("#example-catalog"),null);
+      const map=root.querySelector(".opengeo-workbench");assert.ok(map);assert.equal(root.querySelector(".demo-catalog"),null);
       assert.equal(root.querySelector('a[href="https://studio.opengeo.tools/"]')?.textContent,"Open Studio ↗");
       assert.ok(root.querySelector('.public-demo-information a[href="/credits"]'));
       assert.ok(root.querySelector('a[href="/?view=catalog"]'));
       assert.equal(map.__opengeoLayers.length,1);
       dom.window.history.pushState(null,"","/?view=catalog");dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"));
-      assert.equal(root.querySelector(".opengeo-workbench"),null);assert.equal(root.querySelectorAll("[data-catalog-layer]").length,31);
+      assert.equal(root.querySelector(".opengeo-workbench"),null);assert.equal(root.querySelectorAll(".platform-catalog-resource-row").length,31);
       dom.window.history.pushState(null,"","/?view=examples");dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"));
       assert.ok(root.querySelector('a[href="https://studio.opengeo.tools/workspaces?view=data"]'));
       assert.ok(root.querySelector('a[href="https://studio.opengeo.tools/workspaces?view=publishing"]'));
@@ -1418,7 +1418,7 @@ describe("public workbench demo source boundary", () => {
       assert.equal(root.querySelector("h1")?.textContent, "Explore OpenGeo Studio");
       assert.equal(root.querySelector('a[href="/workspaces"]'), null);
       assert.ok(root.querySelector('a[href="https://studio.opengeo.tools/workspaces"]'));
-      assert.equal(root.querySelectorAll("#example-catalog [data-catalog-layer]").length, 31);
+      assert.equal(root.querySelectorAll(".platform-catalog-resource-row").length, 31);
       assert.equal(root.querySelectorAll("#example-publications a").length, 4);
       assert.deepEqual([...root.querySelectorAll('#example-publications a')].map(link => link.getAttribute('href')),
         ['/?publication=framework', '/?publication=notebook', '/?publication=jupyter', '/?publication=html']);
@@ -1445,12 +1445,12 @@ describe("public workbench demo source boundary", () => {
     try {
       const root = PublicDemoWorkbench({catalog: CATALOG, geojson: COMMUNITY_GEOJSON, massgis: MASSGIS,
         fetchImpl: async () => { throw Error("provider reads are forbidden on the overview"); }});
-      assert.ok(root.querySelector("#example-catalog"));
+      assert.ok(root.querySelector(".demo-catalog"));
       assert.ok(root.querySelector("#example-publications"));
       assert.equal(root.querySelector('.public-demo-directory-actions a[href="/credits"]')?.textContent,"Open source & credits");
       const query = root.querySelector('input[type="search"]'); query.value = "Public community";
       query.dispatchEvent(new dom.window.Event("input"));
-      assert.equal(root.querySelectorAll("[data-catalog-layer]").length, 1);
+      assert.equal(root.querySelectorAll(".platform-catalog-resource-row").length, 1);
       assert.equal(root.querySelector("[data-catalog-layer] a").getAttribute("href"), "/?layer=community-facilities");
     } finally { restoreGlobals(); dom.window.close(); }
   });
@@ -1475,9 +1475,9 @@ describe("public workbench demo source boundary", () => {
       const root = PublicDemoWorkbench({catalog: CATALOG, geojson: COMMUNITY_GEOJSON, massgis: MASSGIS,
         fetchImpl: async () => {requests++;throw Error("Listing must remain metadata-only");}});
       dom.window.document.body.append(root);
-      assert.equal(root.querySelectorAll("#example-catalog [data-catalog-layer]").length, 31);
-      assert.match(root.querySelector("#example-catalog [role=status]").textContent, /31 of 31 Layers/);
-      root.querySelector('[data-catalog-layer="community-facilities"] a').click();
+      assert.equal(root.querySelectorAll(".platform-catalog-resource-row").length, 31);
+      assert.match(root.querySelector(".demo-catalog [role=status]").textContent, /31 matching records/);
+      root.querySelector('[data-dataset-id="community-facilities"] a').click();
       await waitFor(() => root.querySelector(".opengeo-workbench"));
       assert.equal(root.dataset.surface, "catalog-layer-preview");
       const workbench = root.querySelector(".opengeo-workbench");
@@ -1940,7 +1940,7 @@ describe("public workbench demo source boundary", () => {
       const workbench = root.querySelector(".opengeo-workbench"), before = workbench.__opengeoLayers.length;
       [...workbench.querySelectorAll("button")].find(button => button.textContent.trim() === "Catalog").click();
       assert.equal(workbench.querySelectorAll("[data-browser-catalog-layer]").length, 31);
-      assert.match(workbench.textContent, /31 of 31 Layers/);
+      assert.match(workbench.textContent, /31 matching records/);
       const search = workbench.querySelector('input[aria-label="Search Layers"]');
       search.value = "unmatched example";search.dispatchEvent(new dom.window.Event("input"));
       assert.equal(workbench.querySelectorAll("[data-browser-catalog-layer]").length, 0);
@@ -2174,3 +2174,4 @@ async function checkGpxBrowser() {
   }catch(error){receipt.status='stopped';receipt.failure=error.message;if(page&&!page.isClosed()){receipt.visibleText=(await page.locator('body').innerText()).slice(-5000);await page.screenshot({path:resolve(output,'stopped.png')});}throw error;}
   finally{await browser.close();await server.close();receipt.browserClosed=true;receipt.elapsedMilliseconds=Date.now()-started;await persist();}
 }
+
