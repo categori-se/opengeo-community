@@ -127,7 +127,12 @@ The [queue controller](../services/api/src/opengeo_api/framework_publication_con
 claims a durable review, rechecks authority, checkpoints bounded file batches and
 resumes the same plan after interrupted copies or an uncertain activation response.
 A conflict becomes `needs_attention`; it does not silently adopt another build
-or destination. Representative
+or destination. Completed, checkpointed copy chunks return `continue` and
+become immediately eligible for the next invocation. Dependency failures retain
+the 60-second retry delay; blocked or conflicted work retains the 300-second delay.
+Each invocation still claims the same review, rechecks authority and resumes the
+same pinned plan. Operators must deploy the matching worker source to enable this
+behavior in an existing installation. Representative
 [planner/recovery checks](../services/api/tests/test_framework_publisher.py) and
 [adapter checks](../services/api/tests/test_framework_publication_aws.py) cover
 sibling preservation, changed authority, conditional writes and lost responses.
@@ -219,6 +224,18 @@ it publicly reachable still requires the appropriate delivery and rights review.
 | Delivery completed | The release receipt confirms CloudFront deployment, cache invalidation and the public pointer. | Check the published address; retain the build for updates or rollback. |
 
 ## Spatial services and contributor boundaries
+
+Hosted AWS installations that use the optional idle-worker gates must preserve
+both `OPEN_GEO_EVENT_GATE_TARGETS` and the matching, exact gate invoke grants
+when updating the API. A queued build cannot start while its consumer sleeps
+unless dispatch goes through its gate. Configuration updates must merge the
+Framework routes without overwriting unrelated mappings, reject conflicting
+routes or broader existing policies, and preserve the current deployed image.
+The shared [dispatch helper](../services/api/src/opengeo_api/event_dispatch.py)
+validates each optional queue-to-function binding. See the
+[idle-worker contract](idle-event-workers.md) for recovery and shutdown behavior.
+Community installations without that optional overlay retain their ordinary queue
+dispatch; enabling it does not grant anonymous access or require another job engine.
 
 Publishing a spatial resource as a service is a separate workflow from deploying
 an analytical website. Studio's WMS controls deliberately publish eligible

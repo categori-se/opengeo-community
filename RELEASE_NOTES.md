@@ -1,10 +1,22 @@
 # Community source status
 
-This summary describes the reviewed public source at
-[`59d40190a088`](https://github.com/categori-se/opengeo-community/tree/59d40190a08842b20712acacb360366b54c17407).
+This summary describes the application source in this repository.
 It identifies source, without assigning a binary release version or implying
 that every installation runs this revision. Operators retain and verify the
 exact revision and configuration they deploy.
+
+The December 1 source update includes Framework Site & pages controls, browser-local
+demo adapters, productive publication chunk continuation, and the optional event
+gate for existing SQS consumers. The gate runtime and configuration contract are
+public; operator account bindings and deployment receipts remain private. Existing
+SQS dispatch remains available when no gate is configured. See the
+[architecture](docs/community-architecture.md) and
+[event-gate contract](docs/idle-event-workers.md).
+
+The anonymous demo reuses Studio's geographic overview, print snapshots, feature
+atlas and story tools. Its publication settings edit only browser drafts, and its
+release review remains simulated. Account-backed saves and real publication use
+the full Studio application and its configured authorization and storage.
 
 | Area | Available source behavior |
 | --- | --- |

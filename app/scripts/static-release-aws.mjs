@@ -39,7 +39,8 @@ function releaseObjectLimit(surface) {
 function releaseArtifactLimit(surface) {
   // Reserve one object per Studio route: non-root aliases plus the manifest.
   // Public and demo releases retain their existing artifact ceiling.
-  return surface === "studio" ? releaseObjectLimit(surface) - canonicalStudioRoutes.length : 900;
+  return surface === "studio" ? releaseObjectLimit(surface) - canonicalStudioRoutes.length
+    : surface === "demo" ? 913 : 900;
 }
 
 export async function deployStaticRelease(options) {

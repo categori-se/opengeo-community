@@ -1,3 +1,4 @@
+import {initialCogView} from "../lib/cogInitialView.js";
 import {registerArchiveProtocols, workbenchRenderer} from "../lib/maplibreAdapter.js";
 import {archivePaintLayers} from "../lib/reviewedArchivePresentation.js";
 import {OverviewControl} from "./OverviewControl.js";
@@ -12,11 +13,15 @@ import {RasterViewshed} from "./RasterViewshed.js";
 import {wmsTileUrl} from "../lib/wmsSource.js";
 import {referencedStylePaint} from "../lib/layerStyleReference.js";
 
-export function MapView({geojson, geometryType, height, graduated, imageServer, cog, xyz, wms, reviewedTiles} = {}) {
+export function MapView({geojson, geometryType, height, graduated, imageServer, cog, xyz, wms, reviewedTiles, initialView} = {}) {
   if (!reviewedTiles && !imageServer && !cog && !xyz && !wms && !geojson?.features?.length) return emptyMap();
   const tiled = wms ? {endpoint: wmsTileUrl(wms.endpoint, wms.configuration),
     configuration: {...wms.configuration, minZoom: 0, maxZoom: 22, scheme: "xyz"}} : xyz;
   const chooseArea = wms ? "Choose an area to load WMS imagery." : "Choose an area to load provider tiles.";
+  const start = initialView && Array.isArray(initialView.center) && initialView.center.length === 2
+    && initialView.center.every(Number.isFinite) && Math.abs(initialView.center[0]) <= 180
+    && Math.abs(initialView.center[1]) < 85 && Number.isFinite(initialView.zoom)
+    && initialView.zoom >= 0 && initialView.zoom <= 18 ? initialView : null;
 
   const container = document.createElement("div");
   container.className = "map-frame";
@@ -96,8 +101,8 @@ export function MapView({geojson, geometryType, height, graduated, imageServer, 
       container,
       transformRequest: url => ({url, credentials: "omit"}),
       style: "https://tiles.openfreemap.org/styles/positron",
-      center: [0, 0],
-      zoom: 1
+      center: start?.center ?? [0, 0],
+      zoom: start?.zoom ?? 1
     });} catch (error) {rejectReady(error); container.dispose(); return;}
     renderer = map;
     container.__opengeoMap = map;
@@ -137,8 +142,8 @@ export function MapView({geojson, geometryType, height, graduated, imageServer, 
     if (tiled) {
       const form = document.createElement("form"); form.className = "map-preview-area";
       const controls = [
-        ["Longitude", -180, 180, 0], ["Latitude", -85, 85, 0],
-        ["Zoom", tiled.configuration.minZoom, tiled.configuration.maxZoom, Math.max(1, tiled.configuration.minZoom)]
+        ["Longitude", -180, 180, start?.center[0] ?? 0], ["Latitude", -85, 85, start?.center[1] ?? 0],
+        ["Zoom", tiled.configuration.minZoom, tiled.configuration.maxZoom, start?.zoom ?? Math.max(1, tiled.configuration.minZoom)]
       ].map(([name, min, max, value]) => {
         const label = document.createElement("label"); label.textContent = name;
         const input = document.createElement("input"); input.type = "number"; input.min = min; input.max = max; input.step = "any"; input.value = value; input.required = true; input.setAttribute("aria-label", name);
@@ -170,11 +175,12 @@ export function MapView({geojson, geometryType, height, graduated, imageServer, 
       previewStarted = true; blank.remove();
       if (tiled) {
         areaButton.disabled = false;
-        setStatus(chooseArea);
+        if (start) {tiledActive = true; activateTiled(); setStatus("Loading selected example area…");}
+        else setStatus(chooseArea);
         return;
       }
       if (cog) {
-        const bounds = cog.configuration.bounds;
+        const initial = initialCogView(cog), bounds = initial.bounds;
         map.fitBounds([[bounds[0], bounds[1]], [bounds[2], bounds[3]]], {padding: 24, maxZoom: 18, duration: 0});
         let inspectedPoint = null, viewshed, observerPick = null;
         const session = installCogMapLayer(map, {sourceId: "preview", layerId: "preview-cog", source: cog,
@@ -183,7 +189,7 @@ export function MapView({geojson, geometryType, height, graduated, imageServer, 
         refresh.className = "map-preview-raster-refresh";
         refresh.style.position = "static";
         const cancel = document.createElement("button"); cancel.type = "button"; cancel.textContent = "Cancel raster read"; cancel.disabled = true;
-        let appliedDisplay = {}, apply;
+        let appliedDisplay = initial.display, apply;
         const read = async (currentView, display = appliedDisplay) => {
           refresh.disabled = true; cancel.disabled = false; if (apply) apply.disabled = true;
           try {
@@ -197,6 +203,10 @@ export function MapView({geojson, geometryType, height, graduated, imageServer, 
         cancel.addEventListener("click", () => {session.cancel(); setStatus("Raster read cancelled. The previous view and Layer reference are preserved.");});
         const controls = document.createElement("div"); controls.className = "map-preview-raster-controls";
         controls.append(refresh, cancel); container.append(controls);
+        const initialNote = document.createElement("details"); initialNote.className = "map-preview-initial-window";
+        const initialSummary = document.createElement("summary"); initialSummary.textContent = "Initial view and legend";
+        const initialDescription = document.createElement("p"); initialDescription.textContent = initial.note;
+        initialNote.append(initialSummary, initialDescription); controls.append(initialNote);
         const inspected = document.createElement("section");inspected.setAttribute("aria-label", "Raster values");
         inspected.setAttribute("aria-live", "polite");controls.append(inspected);
         function renderSample() {if (inspectedPoint) inspected.replaceChildren(CogIdentifyResult(session.identify(inspectedPoint.lng, inspectedPoint.lat)));}
@@ -212,6 +222,11 @@ export function MapView({geojson, geometryType, height, graduated, imageServer, 
             input.required = index < 2; input.setAttribute("aria-label", name); label.append(input); fields.append(label); return input;
           });
           const note = document.createElement("p");
+          if (initial.display.displayRange) {
+            inputs[0].value = initial.display.displayRange.minimum;
+            inputs[1].value = initial.display.displayRange.maximum;
+            if (initial.display.noDataValue !== null) inputs[2].value = initial.display.noDataValue;
+          }
           note.textContent = "Choose a minimum below the maximum for a grayscale view. Values outside the range use black or white; missing values stay transparent. These choices apply only to this temporary map.";
           fields.append(note);
           apply = document.createElement("button"); apply.type = "submit"; apply.textContent = "Apply display range"; fields.append(apply); form.append(fields);
@@ -275,7 +290,7 @@ export function MapView({geojson, geometryType, height, graduated, imageServer, 
         map.addLayer({id: "preview-image", type: "raster", source: "preview"});
         const extent = imageServer.metadata.initialExtent ?? imageServer.metadata.extent ?? imageServer.metadata.fullExtent;
         const sr = extent?.spatialReference?.latestWkid ?? extent?.spatialReference?.wkid;
-        if (extent && [extent.xmin, extent.ymin, extent.xmax, extent.ymax].every(Number.isFinite)) {
+        if (!start && extent && [extent.xmin, extent.ymin, extent.xmax, extent.ymax].every(Number.isFinite)) {
           const point = (x, y) => [3857, 102100, 102113].includes(sr)
             ? [x / 6378137 * 180 / Math.PI, Math.atan(Math.sinh(y / 6378137)) * 180 / Math.PI] : [x, y];
           if ([4326, 3857, 102100, 102113].includes(sr)) map.fitBounds([

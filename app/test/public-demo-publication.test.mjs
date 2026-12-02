@@ -33,6 +33,44 @@ function fixture() {
 }
 const settle = async () => {for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0));};
 
+test('site controls apply local settings and page moves atomically and survive switching browser drafts', async () => {
+  const f = fixture();
+  try {
+    await f.root.ready; f.find('Site & pages').click(); f.find('Open site controls').click(); await settle();
+    f.input(f.root.querySelector('input[aria-label="Website title"]'), 'My local website');
+    f.find('Save browser draft').click(); assert.match(f.root.textContent, /Apply or reset/);
+    const pages = f.root.querySelector('select[aria-label="Website page"]');
+    pages.value = [...pages.options].find(option => option.textContent.includes('method')).value;
+    pages.dispatchEvent(new f.dom.window.Event('change')); await settle();
+    f.input(f.root.querySelector('input[aria-label="Page URL"]'), '/chapters/renamed');
+    const draft = f.root.querySelector('input[aria-label="Keep page as draft"]'); draft.checked = true;
+    draft.dispatchEvent(new f.dom.window.Event('input', {bubbles: true}));
+    f.find('Apply site changes to draft').click(); await settle();
+    assert.match(f.root.textContent, /Site and page changes applied/); f.find('Save browser draft').click();
+    f.find('Files').click(); f.root.querySelector('button[data-source-path="chapters/renamed.md"]').click();
+    assert.match(f.root.querySelector('textarea').value, /draft: true/);
+    f.root.querySelector('button[data-source-path="chapters/method.md"]').click();
+    assert.match(f.root.querySelector('textarea').value, /http-equiv="refresh"/);
+    f.select('html'); f.select('framework'); f.find('Site & pages').click(); f.find('Open site controls').click(); await settle();
+    assert.equal(f.root.querySelector('input[aria-label="Website title"]').value, 'My local website');
+    assert.ok([...f.root.querySelector('select[aria-label="Website page"]').options].some(option => option.textContent.includes('/chapters/renamed')));
+  } finally {f.cleanup();}
+});
+
+test('site controls retain newer source edits and disclose unsupported notebook settings', async () => {
+  const f = fixture();
+  try {
+    await f.root.ready; f.find('Site & pages').click(); f.find('Open site controls').click(); await settle();
+    f.input(f.root.querySelector('input[aria-label="Website title"]'), 'Stale settings');
+    f.input(f.root.querySelector('textarea'), '# Newer source');
+    f.find('Apply site changes to draft').click(); await settle();
+    assert.match(f.root.textContent, /browser draft changed/); assert.equal(f.root.querySelector('textarea').value, '# Newer source');
+    f.select('jupyter'); f.find('Open site controls').click(); await settle();
+    assert.match(f.root.textContent, /Site controls currently require a Framework Markdown entry/);
+    f.find('Choose publishing address…').click(); assert.ok(f.root.querySelector('input[aria-label="Simulated public path"]'));
+  } finally {f.cleanup();}
+});
+
 test('all four formats keep independent memory drafts and add a page in a selected folder', async () => {
   const f = fixture();
   try {

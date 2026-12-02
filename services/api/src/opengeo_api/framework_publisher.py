@@ -42,6 +42,17 @@ def _owner(path: str, mounts: tuple[str, ...]) -> str:
     raise PublicationConflict("publication_path_has_no_owner")
 
 
+def _withdrawn_mounts(value: Any, reserved_mounts: tuple[str, ...]) -> tuple[str, ...]:
+    if (
+        not isinstance(value, (list, tuple))
+        or len(value) > 2048
+        or any(type(mount) is not str or mount not in reserved_mounts for mount in value)
+        or len(set(value)) != len(value)
+    ):
+        raise PublicationConflict("publication_withdrawn_mounts_invalid")
+    return tuple(sorted(value))
+
+
 def _jsonb_text(value: Any) -> str:
     if value is None:
         return "null"
@@ -679,6 +690,12 @@ class PublicationRepository(Protocol):
     async def release(self, review: UUID, token: UUID) -> None: ...
 
 
+class _InventoryOptions(TypedDict, total=False):
+    previous_release_plan: Mapping[str, Any]
+    excluded_mounts: tuple[str, ...]
+    reserved_mounts: tuple[str, ...]
+
+
 class PublicationStorage(Protocol):
     async def inventory(
         self,
@@ -700,6 +717,99 @@ class PublicationEdge(Protocol):
     async def activate(
         self, origin: dict[str, Any], snapshot: dict[str, Any], target: str, review: UUID
     ) -> dict[str, Any] | None: ...
+
+
+class PublicationRevocationRepository(Protocol):
+    async def claim_revocation(self, review: UUID, token: UUID) -> dict[str, Any]: ...
+    async def complete_revocation(
+        self, review: UUID, token: UUID, receipt: dict[str, Any]
+    ) -> bool: ...
+    async def fail_revocation(self, review: UUID, token: UUID, code: str) -> bool: ...
+    async def pending_revocation(self, review: UUID, token: UUID) -> bool: ...
+
+
+class PublicationWithdrawalEdge(Protocol):
+    async def withdraw(self, claim: dict[str, Any]) -> dict[str, Any] | None: ...
+
+
+async def revoke_step(
+    review_id: UUID,
+    *,
+    repository: PublicationRevocationRepository,
+    edge: PublicationWithdrawalEdge,
+    destination_router: Any = None,
+) -> str:
+    """Withdraw one exact edition; ambiguous delivery resumes under its origin lease."""
+    token = uuid4()
+    claim = await repository.claim_revocation(review_id, token)
+    if not isinstance(claim, dict) or claim.get("status") not in {
+        "claimed",
+        "busy",
+        "unavailable",
+        "revoked",
+    }:
+        raise PublicationConflict("publication_revocation_claim_invalid")
+    if claim["status"] != "claimed":
+        return str(claim["status"])
+    try:
+        origin = claim.get("origin")
+        if (
+            claim.get("review_id") != str(review_id)
+            or claim.get("target_prefix") != f"releases/framework-{review_id}"
+            or not isinstance(origin, dict)
+            or not isinstance(origin.get("id"), str)
+            or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", origin["id"])
+        ):
+            raise PublicationConflict("publication_revocation_claim_identity_invalid")
+        if destination_router is not None:
+            _, _, edge = destination_router.resolve(origin)
+        # The adapter must resume its existing exact withdrawal after a lost
+        # response. Revocation never plans, copies or republishes output.
+        receipt = await edge.withdraw(claim)
+        if receipt is None:
+            if await repository.pending_revocation(review_id, token):
+                return "pending"
+            await repository.fail_revocation(
+                review_id, token, "publication_revocation_pending_acknowledgement_lost"
+            )
+            return "retry"
+        if (
+            not isinstance(receipt, dict)
+            or receipt.get("schema") != "opengeo.framework-publication-revocation-receipt.1.0.0"
+            or receipt.get("reviewId") != str(review_id)
+            or receipt.get("targetPrefix") != claim["target_prefix"]
+            or receipt.get("originId") != origin["id"]
+            or receipt.get("confirmed") is not True
+            or not isinstance(receipt.get("delivery"), str)
+            or not 1 <= len(receipt["delivery"]) <= 100
+        ):
+            raise PublicationConflict("publication_revocation_receipt_invalid")
+        try:
+            encoded = json.dumps(receipt, ensure_ascii=False, allow_nan=False).encode()
+        except (TypeError, ValueError, OverflowError) as error:
+            raise PublicationConflict("publication_revocation_receipt_invalid") from error
+        if len(encoded) > 100_000:
+            raise PublicationConflict("publication_revocation_receipt_invalid")
+        acknowledged = await repository.complete_revocation(review_id, token, receipt)
+    except PublicationConflict as error:
+        code = str(error)
+        if not re.fullmatch(r"[a-z0-9_]{1,100}", code):
+            code = "publication_revocation_failed"
+        await repository.fail_revocation(review_id, token, code)
+        return "needs_attention"
+    except Exception:
+        # Keep the origin reserved for this edition while releasing this attempt's
+        # lease. The caller retains the transport failure and may resume explicitly.
+        await repository.fail_revocation(
+            review_id, token, "publication_revocation_transport_failed"
+        )
+        raise
+    if acknowledged is True:
+        return "revoked"
+    await repository.fail_revocation(
+        review_id, token, "publication_revocation_acknowledgement_lost"
+    )
+    return "retry"
 
 
 async def publish_step(
@@ -815,7 +925,8 @@ async def publish_step(
             if not await repository.checkpoint(review_id, token, index + 1):
                 return "retry"
         if start + maximum_files < len(plan["files"]):
-            return "retry"
+            # A completed, checkpointed chunk is progress, not a dependency failure.
+            return "continue"
         await authorized()
         await storage.verify(plan)
         if not await repository.activating(review_id, token):
@@ -830,113 +941,3 @@ async def publish_step(
         return "needs_attention"
     finally:
         await repository.release(review_id, token)
-
-
-def _withdrawn_mounts(value: Any, reserved_mounts: tuple[str, ...]) -> tuple[str, ...]:
-    if (
-        not isinstance(value, (list, tuple))
-        or len(value) > 2048
-        or any(type(mount) is not str or mount not in reserved_mounts for mount in value)
-        or len(set(value)) != len(value)
-    ):
-        raise PublicationConflict("publication_withdrawn_mounts_invalid")
-    return tuple(sorted(value))
-
-
-class _InventoryOptions(TypedDict, total=False):
-    previous_release_plan: Mapping[str, Any]
-    excluded_mounts: tuple[str, ...]
-    reserved_mounts: tuple[str, ...]
-
-
-class PublicationRevocationRepository(Protocol):
-    async def claim_revocation(self, review: UUID, token: UUID) -> dict[str, Any]: ...
-    async def complete_revocation(
-        self, review: UUID, token: UUID, receipt: dict[str, Any]
-    ) -> bool: ...
-    async def fail_revocation(self, review: UUID, token: UUID, code: str) -> bool: ...
-    async def pending_revocation(self, review: UUID, token: UUID) -> bool: ...
-
-
-class PublicationWithdrawalEdge(Protocol):
-    async def withdraw(self, claim: dict[str, Any]) -> dict[str, Any] | None: ...
-
-
-async def revoke_step(
-    review_id: UUID,
-    *,
-    repository: PublicationRevocationRepository,
-    edge: PublicationWithdrawalEdge,
-    destination_router: Any = None,
-) -> str:
-    """Withdraw one exact edition; ambiguous delivery resumes under its origin lease."""
-    token = uuid4()
-    claim = await repository.claim_revocation(review_id, token)
-    if not isinstance(claim, dict) or claim.get("status") not in {
-        "claimed",
-        "busy",
-        "unavailable",
-        "revoked",
-    }:
-        raise PublicationConflict("publication_revocation_claim_invalid")
-    if claim["status"] != "claimed":
-        return str(claim["status"])
-    try:
-        origin = claim.get("origin")
-        if (
-            claim.get("review_id") != str(review_id)
-            or claim.get("target_prefix") != f"releases/framework-{review_id}"
-            or not isinstance(origin, dict)
-            or not isinstance(origin.get("id"), str)
-            or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", origin["id"])
-        ):
-            raise PublicationConflict("publication_revocation_claim_identity_invalid")
-        if destination_router is not None:
-            _, _, edge = destination_router.resolve(origin)
-        # The adapter must resume its existing exact withdrawal after a lost
-        # response. Revocation never plans, copies or republishes output.
-        receipt = await edge.withdraw(claim)
-        if receipt is None:
-            if await repository.pending_revocation(review_id, token):
-                return "pending"
-            await repository.fail_revocation(
-                review_id, token, "publication_revocation_pending_acknowledgement_lost"
-            )
-            return "retry"
-        if (
-            not isinstance(receipt, dict)
-            or receipt.get("schema") != "opengeo.framework-publication-revocation-receipt.1.0.0"
-            or receipt.get("reviewId") != str(review_id)
-            or receipt.get("targetPrefix") != claim["target_prefix"]
-            or receipt.get("originId") != origin["id"]
-            or receipt.get("confirmed") is not True
-            or not isinstance(receipt.get("delivery"), str)
-            or not 1 <= len(receipt["delivery"]) <= 100
-        ):
-            raise PublicationConflict("publication_revocation_receipt_invalid")
-        try:
-            encoded = json.dumps(receipt, ensure_ascii=False, allow_nan=False).encode()
-        except (TypeError, ValueError, OverflowError) as error:
-            raise PublicationConflict("publication_revocation_receipt_invalid") from error
-        if len(encoded) > 100_000:
-            raise PublicationConflict("publication_revocation_receipt_invalid")
-        acknowledged = await repository.complete_revocation(review_id, token, receipt)
-    except PublicationConflict as error:
-        code = str(error)
-        if not re.fullmatch(r"[a-z0-9_]{1,100}", code):
-            code = "publication_revocation_failed"
-        await repository.fail_revocation(review_id, token, code)
-        return "needs_attention"
-    except Exception:
-        # Keep the origin reserved for this edition while releasing this attempt's
-        # lease. The caller retains the transport failure and may resume explicitly.
-        await repository.fail_revocation(
-            review_id, token, "publication_revocation_transport_failed"
-        )
-        raise
-    if acknowledged is True:
-        return "revoked"
-    await repository.fail_revocation(
-        review_id, token, "publication_revocation_acknowledgement_lost"
-    )
-    return "retry"

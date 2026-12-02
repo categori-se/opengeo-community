@@ -520,6 +520,7 @@ describe("bounded KML/KMZ Places interchange", () => {
       assert.throws(()=>normalize([resource("icons/huge.png",new Uint8Array(size))]), error=>error.code==="kmz_resource_too_large");
     }
     const full = new Uint8Array(KML_PLACES_LIMITS.maximumKmzResourceBytes);
+    assert.equal(normalize([resource("icons/full.png", full)]).resources[0].byteLength, full.byteLength, "The complete64KiB binary boundary is accepted independently of the text limit");
     assert.throws(()=>normalize([resource("icons/a.png",full),resource("icons/b.png",full)]),error=>error.code==="kmz_resources_too_large");
     for (const dataBase64 of [42,null,"", "%%%", "Y===", "YW Jj"]) {
       assert.throws(()=>normalize([{...valid,dataBase64}]),error=>error.code==="kmz_resource_invalid");

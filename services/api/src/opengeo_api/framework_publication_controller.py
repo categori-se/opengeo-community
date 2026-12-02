@@ -209,7 +209,10 @@ async def process_publication_queue(
         return {"batchItemFailures": []}
     # Needs-attention jobs retain their origin reservation. Put them in the DLQ
     # after bounded redelivery; explicit resume uses this exact approved review.
-    await queue.change_visibility(record["receiptHandle"], 60 if status == "retry" else 300)
+    # Successful chunks resume promptly. Transport failures and blocked jobs keep
+    # their existing backoff; every next invocation still claims and authorizes.
+    delay = 0 if status == "continue" else 60 if status == "retry" else 300
+    await queue.change_visibility(record["receiptHandle"], delay)
     return {"batchItemFailures": [{"itemIdentifier": record["messageId"]}]}
 
 

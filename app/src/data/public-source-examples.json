@@ -1,0 +1,473 @@
+{
+  "schemaVersion": "opengeo.public-source-examples.1",
+  "upstreamGeoLibre": "v3.11.0 @147c52bac1dbaa612a388076a17b62ac4c07f93e",
+  "scope": "Selected public provider references. No user registrations or account grants. Opening the directory acquires no provider data; Inspect source starts a deliberate preview.",
+  "entries": [
+    {
+      "id": "usgs-naip-wms",
+      "title": "USGS NAIP Imagery \u2014 false colour",
+      "description": "False-colour aerial imagery; dates and coverage vary.",
+      "sourceUrl": "https://imagery.nationalmap.gov/arcgis/services/USGSNAIPImagery/ImageServer/WMSServer",
+      "protocol": "WMS",
+      "region": "United States",
+      "attribution": "USGS / USDA NAIP",
+      "termsUrl": "https://www.usgs.gov/programs/national-geospatial-program/national-map",
+      "limits": "Provider display for inspection. Obtain the appropriate native data for numerical analysis; source terms, dates and coverage apply.",
+      "preview": {
+        "initialView": {
+          "center": [
+            -100.2,
+            38
+          ],
+          "zoom": 6
+        },
+        "wms": {
+          "endpoint": "https://imagery.nationalmap.gov/arcgis/services/USGSNAIPImagery/ImageServer/WMSServer",
+          "configuration": {
+            "tileSize": 256,
+            "minZoom": 0,
+            "maxZoom": 18,
+            "attribution": "USGS / USDA NAIP",
+            "version": "1.3.0",
+            "layers": [
+              "USGSNAIPImagery:FalseColorComposite"
+            ],
+            "styles": [
+              ""
+            ],
+            "transparent": true,
+            "crs": "EPSG:3857",
+            "imageFormat": "image/png"
+          }
+        }
+      }
+    },
+    {
+      "id": "gebco-wms",
+      "title": "GEBCO ocean bathymetry \u2014 latest grid",
+      "description": "Shaded relief from the latest GEBCO grid. Not for navigation.",
+      "sourceUrl": "https://wms.gebco.net/mapserv",
+      "protocol": "WMS",
+      "region": "Global ocean and land",
+      "attribution": "GEBCO Grid / IHO / IOC",
+      "termsUrl": "https://www.gebco.net/data-products/gridded-bathymetry/terms-of-use",
+      "limits": "Provider display for inspection. Obtain the appropriate native data for numerical analysis; source terms, dates and coverage apply.",
+      "preview": {
+        "initialView": {
+          "center": [
+            -20,
+            15
+          ],
+          "zoom": 2
+        },
+        "wms": {
+          "endpoint": "https://wms.gebco.net/mapserv",
+          "configuration": {
+            "tileSize": 256,
+            "minZoom": 0,
+            "maxZoom": 18,
+            "attribution": "GEBCO Grid / IHO / IOC",
+            "version": "1.3.0",
+            "layers": [
+              "GEBCO_LATEST"
+            ],
+            "styles": [
+              ""
+            ],
+            "transparent": true,
+            "crs": "EPSG:3857",
+            "imageFormat": "image/png"
+          }
+        }
+      }
+    },
+    {
+      "id": "nlcd-2021-wms",
+      "title": "NLCD 2021 Land Cover \u2014 CONUS",
+      "description": "Categorical land cover; consult the class legend and validation.",
+      "sourceUrl": "https://www.mrlc.gov/geoserver/mrlc_display/wms",
+      "protocol": "WMS",
+      "region": "Conterminous United States",
+      "attribution": "USGS / MRLC NLCD 2021",
+      "termsUrl": "https://www.mrlc.gov/",
+      "limits": "Provider display for inspection. Obtain the appropriate native data for numerical analysis; source terms, dates and coverage apply.",
+      "preview": {
+        "initialView": {
+          "center": [
+            -100.2,
+            38
+          ],
+          "zoom": 6
+        },
+        "wms": {
+          "endpoint": "https://www.mrlc.gov/geoserver/mrlc_display/wms",
+          "configuration": {
+            "tileSize": 256,
+            "minZoom": 0,
+            "maxZoom": 18,
+            "attribution": "USGS / MRLC NLCD 2021",
+            "version": "1.1.1",
+            "layers": [
+              "NLCD_2021_Land_Cover_L48"
+            ],
+            "styles": [
+              ""
+            ],
+            "transparent": true,
+            "crs": "EPSG:3857",
+            "imageFormat": "image/png"
+          }
+        }
+      }
+    },
+    {
+      "id": "usgs-imagery-xyz",
+      "title": "USGS Imagery \u2014 National Map",
+      "description": "Public imagery display; observation dates and resolution vary.",
+      "sourceUrl": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+      "protocol": "XYZ",
+      "region": "United States",
+      "attribution": "USGS The National Map",
+      "termsUrl": "https://www.usgs.gov/programs/national-geospatial-program/national-map",
+      "limits": "Provider display for inspection. Obtain the appropriate native data for numerical analysis; source terms, dates and coverage apply.",
+      "preview": {
+        "initialView": {
+          "center": [
+            -100.2,
+            38
+          ],
+          "zoom": 6
+        },
+        "xyz": {
+          "endpoint": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+          "configuration": {
+            "tileSize": 256,
+            "minZoom": 0,
+            "maxZoom": 18,
+            "attribution": "USGS The National Map",
+            "scheme": "xyz"
+          }
+        }
+      }
+    },
+    {
+      "id": "osm-xyz",
+      "title": "OpenStreetMap \u2014 public tile service",
+      "description": "OSM map tiles; attribution and tile usage policy apply. No bulk archiving.",
+      "sourceUrl": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      "protocol": "XYZ",
+      "region": "Global",
+      "attribution": "\u00a9 OpenStreetMap contributors",
+      "termsUrl": "https://operations.osmfoundation.org/policies/tiles/",
+      "limits": "Provider display for inspection. Obtain the appropriate native data for numerical analysis; source terms, dates and coverage apply.",
+      "preview": {
+        "initialView": {
+          "center": [
+            -100.2,
+            38
+          ],
+          "zoom": 6
+        },
+        "xyz": {
+          "endpoint": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+          "configuration": {
+            "tileSize": 256,
+            "minZoom": 0,
+            "maxZoom": 18,
+            "attribution": "\u00a9 OpenStreetMap contributors",
+            "scheme": "xyz"
+          }
+        }
+      }
+    },
+    {
+      "id": "usgs-admin-mapserver",
+      "title": "USGS National Boundaries \u2014 administrative context",
+      "description": "State and territory boundaries; selected service layer 21.",
+      "sourceUrl": "https://carto.nationalmap.gov/arcgis/rest/services/govunits/MapServer",
+      "protocol": "MAPSERVER",
+      "region": "United States",
+      "attribution": "USGS The National Map, National Boundaries Dataset",
+      "termsUrl": "https://www.usgs.gov/programs/national-geospatial-program/national-map",
+      "limits": "Provider display for inspection. Obtain the appropriate native data for numerical analysis; source terms, dates and coverage apply.",
+      "preview": {
+        "initialView": {
+          "center": [
+            -100.2,
+            38
+          ],
+          "zoom": 6
+        },
+        "imageServer": {
+          "endpoint": "https://carto.nationalmap.gov/arcgis/rest/services/govunits/MapServer",
+          "configuration": {
+            "tileSize": 256,
+            "minZoom": 0,
+            "maxZoom": 18,
+            "attribution": "USGS The National Map, National Boundaries Dataset",
+            "serviceKind": "mapserver",
+            "imageFormat": "png32",
+            "interpolation": "RSP_NearestNeighbor",
+            "bandIds": [],
+            "layerIds": [
+              21
+            ]
+          },
+          "metadata": {
+            "fullExtent": {
+              "xmin": -20037507.0672,
+              "ymin": -1733737.8192000017,
+              "xmax": 20037505.700299997,
+              "ymax": 11554348.247299999,
+              "spatialReference": {
+                "wkid": 102100,
+                "latestWkid": 3857,
+                "vcsWkid": 5703,
+                "latestVcsWkid": 5703,
+                "xyTolerance": 0.001,
+                "zTolerance": 0.001,
+                "mTolerance": 0.001,
+                "falseX": -22041257.705511045,
+                "falseY": -30241100,
+                "xyUnits": 144148036.0563282,
+                "falseZ": -100000,
+                "zUnits": 10000,
+                "falseM": -100000,
+                "mUnits": 10000
+              }
+            },
+            "initialExtent": {
+              "xmin": -14975850.799482932,
+              "ymin": 2241719.5741299917,
+              "xmax": -6636933.184030632,
+              "ymax": 6999251.710292801,
+              "spatialReference": {
+                "wkid": 102100,
+                "latestWkid": 3857,
+                "vcsWkid": 5703,
+                "latestVcsWkid": 5703,
+                "xyTolerance": 0.001,
+                "zTolerance": 0.001,
+                "mTolerance": 0.001,
+                "falseX": -22041257.705511045,
+                "falseY": -30241100,
+                "xyUnits": 144148036.0563282,
+                "falseZ": -100000,
+                "zUnits": 10000,
+                "falseM": -100000,
+                "mUnits": 10000
+              }
+            }
+          },
+          "attribution": "USGS The National Map, National Boundaries Dataset"
+        }
+      }
+    },
+    {
+      "id": "usgs-3dep-imageserver",
+      "title": "USGS 3DEP \u2014 bare-earth elevation display",
+      "description": "Bare-earth elevation display. Rendered colours are not native elevation values.",
+      "sourceUrl": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer",
+      "protocol": "IMAGESERVER",
+      "region": "United States",
+      "attribution": "USGS 3D Elevation Program (3DEP)",
+      "termsUrl": "https://www.usgs.gov/3d-elevation-program",
+      "limits": "Provider display for inspection. Obtain the appropriate native data for numerical analysis; source terms, dates and coverage apply.",
+      "preview": {
+        "initialView": {
+          "center": [
+            -100.2,
+            38
+          ],
+          "zoom": 6
+        },
+        "imageServer": {
+          "endpoint": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer",
+          "configuration": {
+            "tileSize": 256,
+            "minZoom": 0,
+            "maxZoom": 18,
+            "attribution": "USGS 3D Elevation Program (3DEP)",
+            "serviceKind": "imageserver",
+            "imageFormat": "png32",
+            "interpolation": "RSP_NearestNeighbor",
+            "bandIds": []
+          },
+          "metadata": {
+            "fullExtent": {
+              "xmin": -20037507.0672,
+              "ymin": -1689391.823360186,
+              "xmax": 20037507.532527123,
+              "ymax": 18809001.9719,
+              "spatialReference": {
+                "wkid": 102100,
+                "latestWkid": 3857
+              }
+            },
+            "initialExtent": {
+              "xmin": -20037507.0672,
+              "ymin": -1689391.823360186,
+              "xmax": 20037507.532527123,
+              "ymax": 18809001.9719,
+              "spatialReference": {
+                "wkid": 102100,
+                "latestWkid": 3857
+              }
+            },
+            "extent": {
+              "xmin": -20037507.0672,
+              "ymin": -1689391.823360186,
+              "xmax": 20037507.532527123,
+              "ymax": 18809001.9719,
+              "spatialReference": {
+                "wkid": 102100,
+                "latestWkid": 3857
+              }
+            }
+          },
+          "attribution": "USGS 3D Elevation Program (3DEP)"
+        }
+      }
+    },
+    {
+      "id": "sentinel2-bhutan-scene",
+      "title": "Sentinel-2 \u2014 Bhutan, 22 October 2025",
+      "sourceUrl": "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/46/R/BR/2025/10/S2A_46RBR_20251022_1_L2A/TCI.tif",
+      "protocol": "COG",
+      "region": "Central Bhutan; selected window",
+      "attribution": "Contains modified Copernicus Sentinel data (2025), processed by Element 84 / Earth Search",
+      "termsUrl": "https://dataspace.copernicus.eu/terms-and-conditions",
+      "description": "10 m true-colour visual asset; 8-bit channels are not calibrated reflectance. The observation remains historical when accessed live.",
+      "limits": "10 m true-colour visual asset; 8-bit channels are not calibrated reflectance. The observation remains historical when accessed live.",
+      "preview": {
+        "cog": {
+          "sourceUrl": "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/46/R/BR/2025/10/S2A_46RBR_20251022_1_L2A/TCI.tif",
+          "configuration": {
+            "bands": [
+              1,
+              2,
+              3
+            ],
+            "bounds": [
+              89.949673,
+              27.001715,
+              90.894112,
+              28.00929
+            ],
+            "sizeBytes": 212962601,
+            "referenceMetadata": {
+              "curated": {
+                "previewBounds": [
+                  90.47,
+                  27.4825,
+                  90.53,
+                  27.5175
+                ]
+              }
+            },
+            "attribution": "Contains modified Copernicus Sentinel data (2025), processed by Element 84 / Earth Search"
+          }
+        }
+      }
+    },
+    {
+      "id": "umd-lossyear",
+      "title": "UMD forest-loss year \u2014 regional tile",
+      "sourceUrl": "https://storage.googleapis.com/earthenginepartners-hansen/GFC-2025-v1.13/Hansen_GFC-2025-v1.13_lossyear_30N_090E.tif",
+      "protocol": "COG",
+      "region": "Selected window at 95\u00b0E, 25\u00b0N",
+      "attribution": "Hansen / UMD / Google / USGS / NASA; CC BY 4.0",
+      "termsUrl": "https://storage.googleapis.com/earthenginepartners-hansen/GFC-2025-v1.13/download.html",
+      "description": "Loss-year codes, 2001\u20132025. Not biomass, intactness or causal attribution. Zero is hidden only for the display.",
+      "limits": "Loss-year codes, 2001\u20132025. Not biomass, intactness or causal attribution. Zero is hidden only for the display.",
+      "preview": {
+        "cog": {
+          "sourceUrl": "https://storage.googleapis.com/earthenginepartners-hansen/GFC-2025-v1.13/Hansen_GFC-2025-v1.13_lossyear_30N_090E.tif",
+          "configuration": {
+            "bands": [
+              1
+            ],
+            "bounds": [
+              90,
+              20,
+              100,
+              30
+            ],
+            "sizeBytes": 91746806,
+            "referenceMetadata": {
+              "curated": {
+                "previewBounds": [
+                  94.96,
+                  24.96,
+                  95.04,
+                  25.04
+                ]
+              }
+            },
+            "attribution": "Hansen / UMD / Google / USGS / NASA; CC BY 4.0"
+          }
+        }
+      }
+    },
+    {
+      "id": "jrc-water",
+      "title": "JRC Global Surface Water \u2014 occurrence 1984\u20132024",
+      "sourceUrl": "https://storage.googleapis.com/water-world/tiles2024/occurrence/{z}/{x}/{y}.png",
+      "protocol": "XYZ",
+      "region": "Global; example opens over Nepal",
+      "attribution": "Source: EC JRC/Google; GSW v1.5",
+      "termsUrl": "https://global-surface-water.appspot.com/download",
+      "description": "Provider-rendered map display for geographic inspection.",
+      "limits": "Rendered imagery is not a native numerical-data or occurrence-record export. Empty areas do not establish absence.",
+      "preview": {
+        "xyz": {
+          "endpoint": "https://storage.googleapis.com/water-world/tiles2024/occurrence/{z}/{x}/{y}.png",
+          "configuration": {
+            "tileSize": 256,
+            "minZoom": 0,
+            "maxZoom": 13,
+            "scheme": "xyz",
+            "attribution": "Source: EC JRC/Google; GSW v1.5"
+          }
+        },
+        "initialView": {
+          "center": [
+            84.5,
+            28
+          ],
+          "zoom": 6
+        }
+      }
+    },
+    {
+      "id": "gbif-density",
+      "title": "GBIF \u2014 occurrence density",
+      "sourceUrl": "https://api.gbif.org/v2/map/occurrence/density/{z}/{x}/{y}@1x.png",
+      "protocol": "XYZ",
+      "region": "Global; example opens over Nepal",
+      "attribution": "GBIF.org and contributing publishers; record licences vary",
+      "termsUrl": "https://www.gbif.org/publishing-data",
+      "description": "Provider-rendered map display for geographic inspection.",
+      "limits": "Rendered imagery is not a native numerical-data or occurrence-record export. Empty areas do not establish absence.",
+      "preview": {
+        "xyz": {
+          "endpoint": "https://api.gbif.org/v2/map/occurrence/density/{z}/{x}/{y}@1x.png",
+          "configuration": {
+            "tileSize": 256,
+            "minZoom": 0,
+            "maxZoom": 13,
+            "scheme": "xyz",
+            "attribution": "GBIF.org and contributing publishers; record licences vary"
+          }
+        },
+        "initialView": {
+          "center": [
+            84.5,
+            28
+          ],
+          "zoom": 6
+        }
+      }
+    }
+  ]
+}

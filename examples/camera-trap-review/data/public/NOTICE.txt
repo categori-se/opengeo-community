@@ -1,0 +1,28 @@
+Snapshot Serengeti camera-trap sample — source attribution and changes
+
+Data Provider: Snapshot Serengeti / Snapshot Safari. Metadata contributor:
+University of Minnesota Lion Center. Distributed by LILA BC.
+Source: https://lila.science/datasets/snapshot-serengeti
+License: Community Data License Agreement – Permissive, Version 1.0
+SPDX: CDLA-Permissive-1.0
+License text: https://cdla.dev/permissive-1-0/
+
+Citation requested by the provider:
+Swanson AB, Kosmala M, Lintott CJ, Simpson RJ, Smith A, Packer C (2015).
+Snapshot Serengeti, high-frequency annotated camera trap images of 40 mammalian
+species in an African savanna. Scientific Data 2:150026.
+https://doi.org/10.1038/sdata.2015.26
+
+CHANGED FILES: Every JPEG in images/ is a derivative changed by OpenGeo.Tools.
+Images crop the bottom8% to remove capture-time/camera overlays, are resized and
+re-encoded, remove embedded metadata, and add a visible modification/credit band
+below the image. No model generated the photos.
+Originals and exact source identities/hashes remain in private project custody.
+pilot.json is a selected/restructured derivative of source sequence annotations;
+precise locators, camera IDs, timestamps and original filenames were omitted.
+Public sample IDs have no meaning outside this sample.
+
+Source species labels are reliable at sequence level only. They are not verified
+per-frame ground truth. Review status begins unreviewed. No model output or
+species-review result has been fabricated. The sample is a bounded workflow demo,
+not a representative ecological survey or an estimate of animal abundance.

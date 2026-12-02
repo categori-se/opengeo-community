@@ -14,6 +14,12 @@ how the same components serve published work, an authenticated workspace and an
 anonymous workbench. For managed hosting or enterprise support, see
 [fee-based services](../SUPPORT.md#hosting-and-enterprise-support).
 
+This creates your installation rather than transferring OpenGeo's main instance,
+accounts, data, domains or credentials. The resources belong to your AWS account;
+your operator manages them and ongoing operation. Follow the [operator handover scope](community-deployments.md#accept-and-hand-over-an-independent-installation)
+to assign access, secrets, backups, upgrades, security, billing and data obligations;
+the templates do not provide a managed service agreement.
+
 ## Architecture and operating costs
 
 | Component | Deployment |
@@ -39,6 +45,14 @@ worker starts at zero tasks; **its five private interface endpoints have hourly
 charges even when no worker task is running**. Inspect the synthesized resources
 and AWS regional pricing before enabling it. Queued work requires the worker;
 select the profile that supports your intended workflow.
+
+Lambda SQS consumers can also use an optional [on-demand event gate](idle-event-workers.md).
+The portable runtime, producer hook and configuration contract are included.
+Configure the overlay for your own queues, mappings, roles and producer images;
+the core installer does not arm it automatically. A gate wakes its existing
+consumer for explicit work and disables polling after drain. Preserve target
+maps and invoke grants during later API/controller updates. This does not remove
+storage, endpoint, logging or active-job costs.
 
 The budget email receives alerts; a budget is a notification threshold rather
 than a spending cap. Build and reuse immutable images and application releases;

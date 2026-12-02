@@ -1,6 +1,8 @@
 import {WorkbenchView} from "./WorkbenchView.js";
 import {MANAGED_STUDIO_URL} from "./StudioNavigation.js";
 import {StaticItemSearch} from "./StaticItemSearch.js";
+import {publicSourceCatalog} from "../lib/publicSourceCatalog.js";
+import {DemoCatalog} from "./DemoCatalog.js";
 import {DEMO_PUBLICATIONS, PublicDemoPublication} from "./PublicDemoPublication.js";
 import {loadMassgisReferenceGeojson, massgisArchiveUrl as reviewedMassgisArchiveUrl, validateMassgisDemoConfig} from "../lib/massgisDemo.js";
 import {
@@ -17,6 +19,7 @@ export function PublicDemoWorkbench({
   catalog,
   geojson,
   massgis: massgisValue,
+  publicSources = [],
   massgisArchiveUrl = null,
   mapFontAttachments = null,
   fetchImpl = (...args) => globalThis.fetch(...args)
@@ -69,9 +72,16 @@ export function PublicDemoWorkbench({
       const presentation = massgisDemoPresentation({catalog, massgis, geojson: data, pageId: `massgis-${map.slug}`});
       const layer = presentation.layers.find(layer => layer.visible);
       return {layer, geojson: presentation.geojsonByLayerId.get(layer.layerId), source: {...presentation.source, description: map.summary}};
-    }})))];
+    }}))),
+    ...publicSourceCatalog(publicSources)];
 
-  const showDirectory = () => renderPublishedExamples(root, catalog, massgis, selectPage, browserCatalog, selectLayer);
+  const showDirectory = () => renderPublishedExamples(root, catalog, massgis, selectPage, browserCatalog, selectLayer, async () => {
+    const revision = ++selectionRevision;
+    const {CameraTrapShowcase} = await import("./CameraTrapShowcase.js");
+    if (disposed || revision !== selectionRevision) return;
+    root.dataset.surface = "camera-trap-evidence";
+    replaceDemoContent(root, directoryActions(), CameraTrapShowcase({fetchImpl}));
+  });
   const showPersonalProjects = async () => {
     const revision = ++selectionRevision;
     replaceDemoContent(root, directoryActions(), text("p", "Opening Projects on this device…"));
@@ -90,13 +100,17 @@ export function PublicDemoWorkbench({
     try {
       const loaded = await entry.load();
       if (disposed || revision !== selectionRevision) return;
-      const original = entry.id === COMMUNITY_DEMO_PAGE_ID ? community
+      const original = entry.id === COMMUNITY_DEMO_PAGE_ID || entry.publicSourceExample ? community
         : massgisDemoPresentation({catalog, massgis, geojson: massgisGeojson, pageId: entry.id});
       const layer = {...loaded.layer, visible: true};
       const presentation = {...original, pageId: `catalog-${entry.id}`,
         draftScopeId: `preview-${entry.id}-${crypto.randomUUID()}`, layers: [layer],
-        project: {...original.project, layers: [layer], layerTree: [], activeLayerId: layer.layerId},
-        geojsonByLayerId: new Map([[layer.layerId, loaded.geojson]]),
+        project: {...original.project, layers: [layer], layerTree: [], activeLayerId: layer.layerId,
+          ...(entry.view?{mapViews:[structuredClone(entry.view)]}:{})},
+        geojsonByLayerId: loaded.geojson?new Map([[layer.layerId, loaded.geojson]]):new Map(),
+        ...(entry.publicSourceExample?{source:loaded.source,
+          publication:{title:entry.title,summary:entry.description,sourceFiles:[{...loaded.source,license:"See provider terms"}]},
+          datasets:[{datasetId:layer.datasetId,title:entry.title,name:entry.title,geometryType:"Raster",format:loaded.source.format,classification:"public",schema:{fields:[]}}]}:{}),
         noticeTitle: `${entry.title} · Catalog preview`,
         noticeSummary: "Inspect this Layer in a temporary map. No Project is created or saved."};
       renderPresentation(root, presentation, massgis, selectPage, mapFontAttachments, browserCatalog, openCapture);
@@ -169,6 +183,9 @@ export function PublicDemoWorkbench({
     }
     if (examplesDirectoryRequested()) {
       selectionRevision += 1;
+      if(params.get("view")==="catalog"){
+        root.dataset.surface="catalog";replaceDemoContent(root,DemoCatalog({entries:browserCatalog,onOpenLayer:selectLayer}));return;
+      }
       showDirectory();
       return;
     }
@@ -187,7 +204,7 @@ export function PublicDemoWorkbench({
   return root;
 }
 
-function renderPublishedExamples(root, catalog, massgis, selectPage, browserCatalog, selectLayer) {
+function renderPublishedExamples(root, catalog, massgis, selectPage, browserCatalog, selectLayer, openCameraEvidence) {
   const navigation = publicDemoNavigation(massgis, COMMUNITY_DEMO_PAGE_ID, null);
   const starter = catalog?.entries?.find(({id}) => id === "public-community-facilities");
   const massgisEntry = catalog?.entries?.find(({id}) => id === "massgis-massenviroscreen");
@@ -209,6 +226,10 @@ function renderPublishedExamples(root, catalog, massgis, selectPage, browserCata
 
   const projects = document.createElement("div");
   projects.className = "public-demo-project-grid";
+  if (openCameraEvidence) {
+    const action = text("button", "Inspect camera-trap sample"); action.type = "button"; action.onclick = openCameraEvidence;
+    projects.append(publishedProjectCard({title: "Camera-trap evidence", summary: "Inspect 24 retained Snapshot Serengeti frames, sequence annotations, provenance and a portable evidence download. Model and analyst results remain unrecorded.", facts: ["8 capture sequences", "CDLA Permissive 1.0"], action}));
+  }
   projects.append(
     publishedProjectCard({
       title: "OpenGeo Studio starter project",
@@ -233,16 +254,17 @@ function renderPublishedExamples(root, catalog, massgis, selectPage, browserCata
     const matches = browserCatalog.filter(entry => entry.title.toLowerCase().includes(query.value.trim().toLowerCase()));
     status.textContent = `${matches.length} of ${browserCatalog.length} Layers`;
     results.replaceChildren(...matches.map(entry => {
-      const source = entry.id === COMMUNITY_DEMO_PAGE_ID ? starter?.sourceFiles?.[0] : massgisEntry?.sourceFiles?.[0];
+      const source = entry.publicSourceExample ? entry.source : entry.id === COMMUNITY_DEMO_PAGE_ID ? starter?.sourceFiles?.[0] : massgisEntry?.sourceFiles?.[0];
       const action = directoryLink("View layer", `/?layer=${encodeURIComponent(entry.id)}`);
       action.addEventListener("click", event => {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault(); void selectLayer(entry);
       });
-      const card = publishedProjectCard({title: entry.title, summary: source?.attribution,
-        facts: [source?.license, entry.id === COMMUNITY_DEMO_PAGE_ID ? "Synthetic GeoJSON" : "MassGIS archived polygons"], action});
+      const card = publishedProjectCard({title: entry.title, summary: entry.publicSourceExample ? entry.description : source?.attribution,
+        facts: entry.publicSourceExample ? [entry.publicSourceExample.protocol, source?.attribution] : [source?.license, entry.id === COMMUNITY_DEMO_PAGE_ID ? "Synthetic GeoJSON" : "MassGIS archived polygons"], action});
       card.dataset.catalogLayer = entry.id;
       if (source?.sourceUrl) card.append(externalLink("Original source ↗", source.sourceUrl));
+      if (source?.termsUrl) card.append(externalLink("Provider terms ↗", source.termsUrl));
       return card;
     }));
   };
@@ -368,6 +390,7 @@ function studioWorkflowsCard() {
 
 function disposeSatelliteSearch(root) {
   for (const search of root.querySelectorAll(".platform-static-item-search")) search.dispose?.();
+  for (const sample of root.querySelectorAll(".camera-trap-showcase")) sample.dispose?.();
 }
 
 function replaceDemoContent(root, ...content) {
@@ -499,6 +522,7 @@ function createDemoWorkbench(presentation, massgis, selectPage, mapFontAttachmen
     datasets: presentation.datasets,
     allDatasets: presentation.datasets,
     browserCatalog,
+    autoCompatibility: true,
     onDemoCapture: openCapture,
     onBrowserProjectCreated: () => {
       const notice = root.querySelector(".public-demo-notice");
