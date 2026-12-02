@@ -1418,7 +1418,7 @@ describe("public workbench demo source boundary", () => {
       assert.equal(root.querySelector("h1")?.textContent, "Explore OpenGeo Studio");
       assert.equal(root.querySelector('a[href="/workspaces"]'), null);
       assert.ok(root.querySelector('a[href="https://studio.opengeo.tools/workspaces"]'));
-      assert.equal(root.querySelectorAll(".platform-catalog-resource-row").length, 31);
+      assert.equal(root.querySelectorAll("#example-catalog [data-catalog-layer]").length, 31);
       assert.equal(root.querySelectorAll("#example-publications a").length, 4);
       assert.deepEqual([...root.querySelectorAll('#example-publications a')].map(link => link.getAttribute('href')),
         ['/?publication=framework', '/?publication=notebook', '/?publication=jupyter', '/?publication=html']);
@@ -1445,12 +1445,12 @@ describe("public workbench demo source boundary", () => {
     try {
       const root = PublicDemoWorkbench({catalog: CATALOG, geojson: COMMUNITY_GEOJSON, massgis: MASSGIS,
         fetchImpl: async () => { throw Error("provider reads are forbidden on the overview"); }});
-      assert.ok(root.querySelector(".demo-catalog"));
+      assert.ok(root.querySelector("#example-catalog"));
       assert.ok(root.querySelector("#example-publications"));
       assert.equal(root.querySelector('.public-demo-directory-actions a[href="/credits"]')?.textContent,"Open source & credits");
       const query = root.querySelector('input[type="search"]'); query.value = "Public community";
       query.dispatchEvent(new dom.window.Event("input"));
-      assert.equal(root.querySelectorAll(".platform-catalog-resource-row").length, 1);
+      assert.equal(root.querySelectorAll("[data-catalog-layer]").length, 1);
       assert.equal(root.querySelector("[data-catalog-layer] a").getAttribute("href"), "/?layer=community-facilities");
     } finally { restoreGlobals(); dom.window.close(); }
   });
@@ -1940,7 +1940,7 @@ describe("public workbench demo source boundary", () => {
       const workbench = root.querySelector(".opengeo-workbench"), before = workbench.__opengeoLayers.length;
       [...workbench.querySelectorAll("button")].find(button => button.textContent.trim() === "Catalog").click();
       assert.equal(workbench.querySelectorAll("[data-browser-catalog-layer]").length, 31);
-      assert.match(workbench.textContent, /31 matching records/);
+      assert.match(workbench.textContent, /31 of 31 Layers/);
       const search = workbench.querySelector('input[aria-label="Search Layers"]');
       search.value = "unmatched example";search.dispatchEvent(new dom.window.Event("input"));
       assert.equal(workbench.querySelectorAll("[data-browser-catalog-layer]").length, 0);
