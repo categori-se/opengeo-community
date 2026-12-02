@@ -1793,7 +1793,7 @@ export function appendPublicationPage(files, {relativePath, title, dataAttachmen
   const extension = format === 'framework' ? 'md' : format === 'jupyter' ? 'ipynb' : 'html';
   if (!path.endsWith(`.${extension}`)) throw new TypeError(`Use a ${extension === 'md' ? 'Markdown ' : ''}.${extension} source path`);
   const heading = title.trim();
-  if (!heading || heading.length > 300 || /[\r\n\^@-\^_]/.test(heading)) throw new TypeError("Enter a single-line page title");
+  if (!heading || heading.length > 300 || /[\r\n\u0000-\u001f]/.test(heading)) throw new TypeError("Enter a single-line page title");
   if (dataAttachments.some(item => item.relativePath.toLowerCase() === path.toLowerCase())) {
     throw new TypeError("This path belongs to an archived attachment");
   }

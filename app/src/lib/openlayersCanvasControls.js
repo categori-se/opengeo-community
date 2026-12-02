@@ -65,8 +65,13 @@ export async function createOpenLayersCanvasControls({map, host, sdk}) {
   let overviewLayers = [], closed = false;
   function updateLayers(layers = []) {
     for (const layer of overviewLayers) {nativeOverview.removeLayer(layer); layer.dispose();}
-    overviewLayers = layers.map(layer => new VectorLayer({source: layer.getSource(), style: layer.getStyle(),
-      visible: layer.getVisible(), opacity: layer.getOpacity(), zIndex: layer.getZIndex()}));
+    overviewLayers = layers.map(layer => {
+      const options = {source: layer.getSource(), visible: layer.getVisible(),
+        opacity: layer.getOpacity(), zIndex: layer.getZIndex()};
+      if (typeof layer.getStyle === 'function') return new VectorLayer({...options, style: layer.getStyle()});
+      if (sdk.ImageLayer && layer instanceof sdk.ImageLayer) return new sdk.ImageLayer(options);
+      return new sdk.TileLayer({...options, preload: 0});
+    });
     overviewLayers.forEach(layer => nativeOverview.addLayer(layer));
   }
   return {

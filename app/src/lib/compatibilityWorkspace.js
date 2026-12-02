@@ -71,7 +71,7 @@ export function createCompatibilityWorkspace(context, actions) {
         const factory = context.canvasRuntimeFactory ?? (await import("./openlayersCanvasWorkbench.js")).createOpenLayersCanvasWorkbench;
         candidate = await factory({container: candidateSurface, layers: context.layers, dataByLayerId: context.dataByLayerId,
           view, basemap: basemap(), onViewChange: value => {view = flatView(value);actions.telemetry();},
-          onIdentify: actions.identify, onDraw: draw, onError: message => {runtimeFault = `${message} Reopen 2D compatibility or use the data workspace.`;status(`${runtimeFault} Layers and data remain available.`);notify();}});
+          onIdentify: actions.identify, onDraw: draw, onStatus: status, onError: message => {runtimeFault = `${message} Reopen 2D compatibility or use the data workspace.`;status(`${runtimeFault} Layers and data remain available.`);notify();}});
       }
       if (closed || controller.signal.aborted || context.disposed) return false;
       actions.retainFullCamera();actions.releaseGraphics();

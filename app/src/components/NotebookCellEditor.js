@@ -7,10 +7,9 @@ export function NotebookCellEditor({textarea, loadTools, onViewChange = () => {}
   const document = textarea.ownerDocument;
   const node = (tag, text = '') => {const result = document.createElement(tag); result.textContent = text; return result;};
   const button = (text, action) => {const result = node('button', text); result.type = 'button'; result.addEventListener('click', action); return result;};
-  const label = (text, control) => {const result = node('label'); result.append(node('span', text), control); return result;};
   const element = node('section'); element.className = 'notebook-cell-editor'; element.hidden = true;
   const workspace = node('div'); workspace.className = 'notebook-cell-workspace'; workspace.hidden = true;
-  const status = node('p'); status.setAttribute('role', 'status');
+  const status = node('p'); status.className = 'notebook-cell-status'; status.setAttribute('role', 'status');
   const jupyterNotice = node('p', 'Choose a type for new cells; use Source to change an existing cell’s type. Saved outputs are retained and may be stale after edits or duplication; cells are not run.');
   jupyterNotice.hidden = true;
   const cellsButton = button('Cells', () => void showCells());
@@ -19,15 +18,11 @@ export function NotebookCellEditor({textarea, loadTools, onViewChange = () => {}
     status.textContent = 'Edit the original notebook source. Choose Cells to return to structured editing.';
   });
   const views = node('div'); views.className = 'notebook-cell-views'; views.append(cellsButton, sourceButton);
-  const selection = node('select'); selection.setAttribute('aria-label', 'Notebook cell');
-  const mode = node('select'); mode.setAttribute('aria-label', 'Cell language');
-  for (const value of MODES) {const option = node('option', value); option.value = value; mode.append(option);}
-  const body = node('textarea'); body.setAttribute('aria-label', 'Cell source'); body.rows = 10; body.spellcheck = false;
-  const add = button('Add cell', () => mutate({action: 'insert', ...(selectedId === null ? {} : {id: selectedId}), mode: mode.value, value: ''}));
-  const duplicate = button('Duplicate cell', () => mutate({action: 'duplicate', id: selectedId}));
-  const up = button('Move cell up', () => mutate({action: 'move', id: selectedId, direction: 'up'}));
-  const down = button('Move cell down', () => mutate({action: 'move', id: selectedId, direction: 'down'}));
-  const remove = button('Remove cell', () => mutate({action: 'remove', id: selectedId}));
+  const count = node('span'); count.className = 'notebook-cell-count';
+  const mode = node('select'); mode.setAttribute('aria-label', 'New cell language');
+  const add = button('Add cell', () => insert(mode.value));
+  const markdown = button('+ Markdown', () => insert(isJupyter() ? 'markdown' : 'md'));
+  const javascript = button('+ JavaScript', () => insert('js'));
   const undo = button('Undo cell change', () => {
     if (!editable() || !history.length) return;
     const previous = history.at(-1);
@@ -36,17 +31,17 @@ export function NotebookCellEditor({textarea, loadTools, onViewChange = () => {}
       history.pop(); historyBytes -= previous.bytes;
       install(previous.source, parsed, previous.selectedId);
       if (!snapshot) return;
-      render(); status.textContent = 'Cell change undone in the current draft.';
+      render(); focusCell(); status.textContent = 'Cell change undone in the current draft.';
     } catch {status.textContent = 'This change could not be undone. Open Source to review the preserved notebook.';}
   });
-  const moreActions = node('details'); moreActions.className = 'notebook-cell-more';
-  moreActions.append(node('summary', 'Cell actions'), duplicate, up, down, remove);
-  const actions = node('div'); actions.className = 'notebook-cell-actions'; actions.append(add, undo, moreActions);
-  const modeLabel = label('Cell language', mode);
-  workspace.append(label('Notebook cell', selection), modeLabel, label('Cell source', body), actions);
+  const actions = node('div'); actions.className = 'notebook-cell-actions'; actions.append(count, markdown, javascript, mode, add, undo);
+  const list = node('div'); list.className = 'notebook-cell-list'; list.setAttribute('aria-label', 'Notebook cells');
+  const empty = node('p', 'This notebook has no cells. Add Markdown or code to begin.'); empty.className = 'notebook-cell-empty';
+  workspace.append(actions, empty, list);
   element.append(views, status, jupyterNotice, workspace);
   let path = null, epoch = 0, disposed = false, busy = false, ownInput = false, cellsView = false;
   let tools, toolsPromise, snapshot = null, selectedId = null, history = [], historyBytes = 0;
+  const cards = new Map();
 
   function show(value) {
     cellsView = value; workspace.hidden = !value;
@@ -60,31 +55,81 @@ export function NotebookCellEditor({textarea, loadTools, onViewChange = () => {}
   const isJupyter = () => /\.ipynb$/i.test(path ?? '');
   function reflect() {
     cellsButton.disabled = busy || !path;
-    const index = snapshot?.parsed.cells.findIndex(cell => cell.id === selectedId) ?? -1;
-    const allowed = editable(), hasCell = index >= 0;
-    selection.disabled = busy || !snapshot?.parsed.cells.length;
-    body.disabled = !allowed || !hasCell || snapshot.parsed.cells[index].readOnly === true;
-    mode.disabled = !allowed;
-    add.disabled = !allowed;
-    duplicate.disabled = !allowed || !hasCell;
-    const cells = snapshot?.parsed.cells ?? [];
-    remove.disabled = !allowed || !hasCell || cells[index].deletable === false;
-    up.disabled = !allowed || index <= 0 || cells[index]?.movable === false || cells[index - 1]?.movable === false;
-    down.disabled = !allowed || !hasCell || index === cells.length - 1 || cells[index]?.movable === false || cells[index + 1]?.movable === false;
+    const allowed = editable(), cells = snapshot?.parsed.cells ?? [];
+    add.disabled = markdown.disabled = javascript.disabled = mode.disabled = !allowed;
     undo.disabled = !allowed || !history.length;
+    if (!allowed) for (const card of cards.values()) {
+      for (const control of [card.body, card.language, card.duplicate, card.remove, card.up, card.down]) control.disabled = true;
+    }
+    for (const [index, cell] of cells.entries()) {
+      const card = cards.get(cell.id);
+      if (!card) continue;
+      card.element.dataset.selected = String(cell.id === selectedId);
+      card.body.disabled = !allowed || cell.readOnly === true;
+      card.language.disabled = !allowed || cell.readOnly === true;
+      card.duplicate.disabled = !allowed;
+      card.remove.disabled = !allowed || cell.deletable === false;
+      card.up.disabled = !allowed || index === 0 || cell.movable === false || cells[index - 1]?.movable === false;
+      card.down.disabled = !allowed || index === cells.length - 1 || cell.movable === false || cells[index + 1]?.movable === false;
+    }
   }
-  function render({keepBody = false} = {}) {
+  function select(id) {
+    selectedId = id;
+    if (!isJupyter()) mode.value = snapshot?.parsed.cells.find(cell => cell.id === id)?.mode ?? 'js';
+    reflect();
+  }
+  function resize(body) {
+    body.rows = Math.max(2, Math.min(18, body.value.split('\n').length + 1));
+  }
+  function createCard(cell) {
+    const article = node('article'); article.className = 'notebook-cell-card'; article.dataset.cellId = String(cell.id);
+    const title = node('span'); title.className = 'notebook-cell-title';
+    const header = node('div'); header.className = 'notebook-cell-header';
+    const language = node('select');
+    for (const value of MODES) {const option = node('option', value); option.value = value; language.append(option);}
+    const kind = node('span'); kind.className = 'notebook-cell-kind';
+    const body = node('textarea'); body.spellcheck = false;
+    const act = change => {select(cell.id); mutate({...change, id: cell.id});};
+    const up = button('↑', () => act({action: 'move', direction: 'up'}));
+    const down = button('↓', () => act({action: 'move', direction: 'down'}));
+    const duplicate = button('Duplicate cell', () => act({action: 'duplicate'}));
+    const remove = button('Remove cell', () => act({action: 'remove'}));
+    const more = node('details'); more.className = 'notebook-cell-more'; more.append(node('summary', 'Cell actions'), duplicate, remove);
+    header.append(title, language, kind, up, down, more); article.append(header, body);
+    article.addEventListener('focusin', () => select(cell.id));
+    body.addEventListener('input', () => {select(cell.id); resize(body); mutate({action: 'edit', id: cell.id, value: body.value});});
+    language.addEventListener('change', () => act({action: 'edit', mode: language.value}));
+    return {element: article, title, language, kind, body, up, down, duplicate, remove};
+  }
+  function render() {
     const cells = snapshot?.parsed.cells ?? [];
     if (!cells.some(cell => cell.id === selectedId)) selectedId = cells[0]?.id ?? null;
-    selection.replaceChildren(...cells.map((cell, index) => {
-      const preview = cell.value.trim().split('\n')[0].slice(0, 60) || 'Empty cell';
-      const option = node('option', `${index + 1}. ${cell.mode} · ${preview}`); option.value = String(cell.id); return option;
-    }));
-    selection.value = selectedId === null ? '' : String(selectedId);
-    const cell = cells.find(item => item.id === selectedId);
-    if (!keepBody) body.value = cell?.value ?? '';
-    mode.value = cell?.mode ?? (isJupyter() ? 'code' : 'js');
+    const ids = new Set(cells.map(cell => cell.id));
+    for (const [id, card] of cards) if (!ids.has(id)) {card.element.remove(); cards.delete(id);}
+    for (const [index, cell] of cells.entries()) {
+      let card = cards.get(cell.id);
+      if (!card) {card = createCard(cell); cards.set(cell.id, card);}
+      // Keep existing DOM on ordinary edits: focus, caret and scroll must survive.
+      if (list.children[index] !== card.element) list.insertBefore(card.element, list.children[index] ?? null);
+      card.title.textContent = `Cell ${index + 1}`;
+      card.element.setAttribute('aria-label', `Cell ${index + 1}`);
+      card.body.setAttribute('aria-label', `Cell ${index + 1} source`);
+      card.language.setAttribute('aria-label', `Cell ${index + 1} language`);
+      card.language.hidden = isJupyter(); card.kind.hidden = !isJupyter(); card.kind.textContent = cell.mode;
+      card.language.value = cell.mode;
+      card.up.setAttribute('aria-label', `Move cell ${index + 1} up`); card.up.title = 'Move cell up';
+      card.down.setAttribute('aria-label', `Move cell ${index + 1} down`); card.down.title = 'Move cell down';
+      if (card.body.value !== cell.value) card.body.value = cell.value;
+      resize(card.body);
+    }
+    count.textContent = `${cells.length} ${cells.length === 1 ? 'cell' : 'cells'}`;
+    empty.hidden = cells.length > 0;
     reflect();
+  }
+  function focusCell() {
+    const card = cards.get(selectedId);
+    card?.body.focus({preventScroll: true});
+    card?.element.scrollIntoView?.({block: 'nearest'});
   }
   function resetHistory() {history = []; historyBytes = 0;}
   function invalidated() {
@@ -110,7 +155,7 @@ export function NotebookCellEditor({textarea, loadTools, onViewChange = () => {}
       tools = selectedTools; snapshot = {source, parsed}; busy = false; resetHistory();
       selectedId = parsed.cells[0]?.id ?? null; show(true); render();
       status.textContent = parsed.readOnly ? 'This notebook is marked read-only. Its cells can be inspected in Cells or Source.'
-        : `${parsed.cells.length} cells. Changes stay in the current source draft; Save remains separate.`;
+        : 'Edit any cell below; the live preview follows your draft. Save keeps a revision.';
     } catch (error) {
       if (disposed || request !== epoch || openingPath !== path || source !== textarea.value || element.hidden) return;
       busy = false; snapshot = null; resetHistory(); show(false); reflect();
@@ -125,6 +170,7 @@ export function NotebookCellEditor({textarea, loadTools, onViewChange = () => {}
     finally {ownInput = false;}
     if (textarea.value !== snapshot.source) invalidated();
   }
+  function insert(language) {mutate({action: 'insert', ...(selectedId === null ? {} : {id: selectedId}), mode: language, value: ''});}
   function mutate(change) {
     if (!editable()) {reflect(); return;}
     try {
@@ -146,21 +192,16 @@ export function NotebookCellEditor({textarea, loadTools, onViewChange = () => {}
       while (history.length > 10 || historyBytes > HISTORY_BYTES) historyBytes -= history.shift().bytes;
       install(next, parsed, nextId);
       if (!snapshot) return;
-      render({keepBody: change.action === 'edit' && change.mode === undefined});
-      status.textContent = 'Cell change retained in the current source draft.';
+      render();
+      if (change.action !== 'edit') focusCell();
+      status.textContent = 'Draft updated. Save keeps a revision.';
     } catch (error) {
       status.textContent = `Cell change was not applied. ${error?.message ?? 'Open Source to review the original notebook.'}`;
     }
   }
-  selection.addEventListener('change', () => {selectedId = Number(selection.value); render();});
-  body.addEventListener('input', () => mutate({action: 'edit', id: selectedId, value: body.value}));
-  mode.addEventListener('change', () => {
-    if (isJupyter()) {status.textContent = `The next added cell will use ${mode.value}. Existing cells are unchanged.`; return;}
-    mutate({action: 'edit', id: selectedId, mode: mode.value});
-  });
   function hide() {
     epoch++; path = null; busy = false; snapshot = null; selectedId = null; resetHistory();
-    body.value = ''; selection.replaceChildren();
+    cards.clear(); list.replaceChildren(); count.textContent = '';
     element.hidden = true; show(false); reflect();
   }
   return {element,
@@ -170,9 +211,8 @@ export function NotebookCellEditor({textarea, loadTools, onViewChange = () => {}
       if (!jupyter && (!/\.html?$/i.test(nextPath ?? '') || !/<notebook(?:\s|>)/i.test(textarea.value))) {hide(); return;}
       if (path === nextPath && snapshot?.source === textarea.value && !element.hidden) {reflect(); return;}
       epoch++; path = nextPath; snapshot = null; selectedId = null; resetHistory(); element.hidden = false;
-      jupyterNotice.hidden = !jupyter;
-      const modeText = jupyter ? 'New cell type' : 'Cell language';
-      mode.setAttribute('aria-label', modeText); modeLabel.querySelector('span').textContent = modeText;
+      jupyterNotice.hidden = !jupyter; javascript.hidden = jupyter;
+      mode.setAttribute('aria-label', jupyter ? 'New cell type' : 'New cell language');
       mode.replaceChildren(...(jupyter ? JUPYTER_MODES : MODES).map(value => {const option = node('option', value); option.value = value; return option;}));
       return showCells();
     },

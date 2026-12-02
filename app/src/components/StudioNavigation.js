@@ -24,7 +24,7 @@ export function studioNavigationItems(adapterKind = null) {
   ];
 }
 
-export function StudioNavigation({adapterKind = null, active = null} = {}) {
+export function StudioNavigation({adapterKind = null, active = null, items = null} = {}) {
   const nav = document.createElement("nav");
   nav.className = "studio-navigation platform-route-bar";
   nav.setAttribute("aria-label", "Studio navigation");
@@ -33,7 +33,7 @@ export function StudioNavigation({adapterKind = null, active = null} = {}) {
   brand.className = "studio-navigation-brand";
   brand.textContent = "OpenGeo Studio";
   nav.append(brand);
-  for (const item of studioNavigationItems(adapterKind)) {
+  for (const item of items ?? studioNavigationItems(adapterKind)) {
     const link = document.createElement("a");
     link.href = item.href;
     link.textContent = item.label;

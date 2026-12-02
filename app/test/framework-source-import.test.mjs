@@ -1213,7 +1213,7 @@ it("local adapter acceptance: cell edits commit and reopen through the source wo
   authored.root.append(cells.element);
   try {
     await cells.open("index.html");
-    const body = cells.element.querySelector('[aria-label="Cell source"]');
+    const body = cells.element.querySelector('[aria-label="Cell 1 source"]');
     body.value = 'const image = FileAttachment("plot.png"); const result = 2;';
     body.dispatchEvent(new dom.window.Event("input", {bubbles: true}));
     assert.equal(authored.saved.length, 0, "A cell edit only changes the working source");
@@ -1280,16 +1280,17 @@ it("local adapter acceptance: Jupyter cell text and structure save and reopen wh
   let reopenedCells;
   try {
     await cells.open("index.ipynb");
-    const body = cells.element.querySelector('[aria-label="Cell source"]');
+    const body = cells.element.querySelector('[aria-label="Cell 1 source"]');
     assert.equal(body.value, before);
     body.value = after; body.dispatchEvent(new dom.window.Event("input", {bubbles: true}));
     assert.equal(authored.saved.length, 0, "Editing a cell does not save or execute it");
     assert.match(cells.element.textContent, /Saved outputs are retained and may be stale/);
     assert.equal(canonical.value, expected.slice(1).replace(/\r\n/g, '\n'), 'Text edit only replaces its source token');
-    click(cells.element, 'Duplicate cell'); click(cells.element, 'Move cell down');
+    const selectedCard = () => cells.element.querySelector('.notebook-cell-card[data-selected="true"]');
+    click(selectedCard(), 'Duplicate cell'); selectedCard().querySelector('[title="Move cell down"]').click();
     input(cells.element, 'New cell type', 'raw'); click(cells.element, 'Add cell');
-    input(cells.element, 'Cell source', 'New source note');
-    click(cells.element, 'Remove cell'); click(cells.element, 'Undo cell change');
+    const noteSource = selectedCard().querySelector('textarea');noteSource.value='New source note';noteSource.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+    click(selectedCard(), 'Remove cell'); click(cells.element, 'Undo cell change');
     expected = '\uFEFF' + canonical.value.replace(/\n/g, '\r\n');
     const authoredCells = JSON.parse(canonical.value).cells;
     assert.deepEqual(authoredCells.map(cell => cell.cell_type), ['code', 'markdown', 'code', 'raw', 'raw']);
@@ -1327,7 +1328,7 @@ it("local adapter acceptance: Jupyter cell text and structure save and reopen wh
     reopenedCells = NotebookCellEditor({textarea: reopenedText, loadTools: () => tools});
     reopened.root.append(reopenedCells.element);
     await reopenedCells.open("index.ipynb");
-    assert.equal(reopenedCells.element.querySelector('[aria-label="Cell source"]').value, after);
+    assert.equal(reopenedCells.element.querySelector('[aria-label="Cell 1 source"]').value, after);
     assert.deepEqual(parseJupyterCells(reopenedText.value).cells.map(cell => cell.mode), ['code', 'markdown', 'code', 'raw', 'raw']);
     click(reopened.root, "Download source"); await until(() => downloads.downloads.length === 1, "Reopened notebook downloaded");
     assert.deepEqual(new Uint8Array(await downloads.downloads[0].blob.arrayBuffer()), new TextEncoder().encode(expected));

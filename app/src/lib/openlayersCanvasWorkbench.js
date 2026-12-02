@@ -7,6 +7,7 @@ import {
 import {createPathMeasurement, PATH_MEASUREMENT_LIMITS} from './pathMeasurement.js';
 import {createPolygonMeasurement, AREA_MEASUREMENT_LIMITS} from './areaMeasurement.js';
 import {createOpenLayersCanvasControls} from './openlayersCanvasControls.js';
+import {canvasRasterSource} from './canvasRasterSource.js';
 
 export {openlayersCanvasCompatibility, OPENLAYERS_CANVAS_CAPABILITIES};
 
@@ -36,7 +37,7 @@ function textAttribution(value, document) {
 /** A separate Canvas map, deliberately not a simulated MapLibre API. */
 export async function createOpenLayersCanvasWorkbench({
   container, layers = [], dataByLayerId = new Map(), view = {}, basemap = null,
-  onViewChange = () => {}, onIdentify = () => {}, onDraw = () => {}, onError = () => {}
+  onViewChange = () => {}, onIdentify = () => {}, onDraw = () => {}, onError = () => {}, onStatus = () => {}
 } = {}) {
   if (!container?.ownerDocument) throw new Error('A map container is required for 2D compatibility mode.');
   const sdk = await loadCanvasModules(), document = container.ownerDocument;
@@ -44,6 +45,7 @@ export async function createOpenLayersCanvasWorkbench({
     currentData = dataByLayerId, currentBasemap = basemap, report, nativeLayers = [],
     tileLayer = null, tileFailure = false, tilePending = 0, basemapSourceKey = null, revision = 0;
   const eventKeys = [], tileEventKeys = [], pendingCaptures = new Set(), loadingTiles = new Set(), retainedFeatures = new WeakMap();
+  const rasterCache=new Map();
   const host = document.createElement('div');
   host.className = 'opengeo-canvas-map';
   host.style.cssText = 'position:absolute;inset:0;overflow:hidden;background:#f1f5f9;';
@@ -144,6 +146,8 @@ export async function createOpenLayersCanvasWorkbench({
     currentLayers = nextLayers; currentData = nextData; revision++;
     if (Object.hasOwn(options, 'basemap')) currentBasemap = options.basemap;
     report = openlayersCanvasCompatibility({layers: currentLayers, dataByLayerId: currentData, basemap: currentBasemap});
+    const keys=new Set(currentLayers.filter(l=>l.sourceType==='cog-raster').map(l=>JSON.stringify([l.layerId,l.sourceUrl,l.sourceConfiguration,l.style?.cogDisplay])));
+    for(const [key,value]of rasterCache)if(!keys.has(key)){value.controller?.abort();rasterCache.delete(key);}
     const sourceKey = currentBasemap && report.basemap.status !== 'unavailable' ? JSON.stringify({
       url: currentBasemap.url ?? currentBasemap.tiles[0], tileSize: currentBasemap.tileSize ?? 256,
       minZoom: currentBasemap.minZoom ?? 0, maxZoom: currentBasemap.maxZoom ?? 19
@@ -168,6 +172,36 @@ export async function createOpenLayersCanvasWorkbench({
       if (entry.status === 'unavailable') return;
       const geojson = canvasLayerData(currentData, layer.layerId);
       try {
+        const raster=canvasRasterSource(layer);
+        if(raster){
+          const zIndex=currentLayers.length-index;
+          if(raster.kind==='tiles'){
+            const source=new sdk.XYZ({tileUrlFunction:raster.tileUrl,tileSize:raster.tileSize,minZoom:raster.minZoom,maxZoom:raster.maxZoom,
+              crossOrigin:'anonymous',attributions:layer.attribution,wrapX:true,transition:0});
+            const native=new sdk.TileLayer({source,visible:layer.visible!==false,opacity:layer.opacity??1,zIndex,preload:0});
+            native.set('opengeoLayerId',layer.layerId);nativeLayers.push(native);map.addLayer(native);
+          }else if(layer.visible!==false){
+            const key=JSON.stringify([layer.layerId,layer.sourceUrl,layer.sourceConfiguration,layer.style?.cogDisplay]);let cached=rasterCache.get(key);
+            if(!cached){
+              if(rasterCache.size>=4)throw Error('Four raster windows are already retained in this map.');
+              cached={controller:new AbortController()};rasterCache.set(key,cached);const retained=cached;
+              void import('./cogPreview.js').then(async({readCogPreview,releaseCogPreview})=>{
+                let result;
+                try{result=await readCogPreview(raster.source,{bounds:raster.initial.bounds,...raster.display,signal:retained.controller.signal,onStatus:m=>{if(!closed)onStatus(`${layer.title}: ${m}`);}});
+                  if(closed||rasterCache.get(key)!==retained)return;
+                  const canvas=document.createElement('canvas');canvas.width=result.width;canvas.height=result.height;
+                  canvas.getContext('2d').putImageData(new ImageData(result.pixels,result.width,result.height),0,0);
+                  retained.url=canvas.toDataURL('image/png');retained.bounds=[...result.bounds];onStatus(`${layer.title}: Layer view ready.`);
+                }catch(error){if(!closed&&!retained.controller.signal.aborted){retained.error=error.message;notifyError(error);}}
+                finally{if(result)releaseCogPreview(result);if(!closed&&rasterCache.get(key)===retained)setLayers(currentLayers,currentData,{basemap:currentBasemap});}
+              }).catch(error=>{if(!closed)notifyError(error);});
+            }
+            if(cached.error){entry.status='unavailable';entry.issues.push({code:'raster-read',message:cached.error});}
+            if(cached.url){const native=new sdk.ImageLayer({source:new sdk.ImageStatic({url:cached.url,imageExtent:cached.bounds,projection:'EPSG:4326',interpolate:layer.sourceConfiguration.bands.length===3,attributions:layer.attribution}),opacity:layer.opacity??1,zIndex});
+              native.set('opengeoLayerId',layer.layerId);nativeLayers.push(native);map.addLayer(native);}
+          }
+          return;
+        }
         // Validate paint before installing a deferred style callback.
         for (const color of [layer.style?.fill, layer.style?.stroke, layer.style?.circleColor,
           layer.labels?.color, layer.labels?.haloColor].filter(value => value !== undefined)) sdk.asArray(color);
@@ -187,6 +221,8 @@ export async function createOpenLayersCanvasWorkbench({
         report.fullySupported = false; notifyError(new Error(issue.message));
       }
     });
+    report.unsupportedLayers=report.entries.filter(entry=>entry.status==='unavailable');
+    report.fullySupported=report.unsupportedLayers.length===0;
     report.canCapture = !canvasCaptureIssue(report, currentBasemap);
     controls.updateLayers(nativeLayers); refreshAttribution(); map.render();
     return report;
@@ -319,7 +355,8 @@ export async function createOpenLayersCanvasWorkbench({
       context.fillStyle = 'rgba(255,255,255,.94)'; context.fillRect(0, top, width, height - top);
       context.fillStyle = '#172033'; lines.forEach((line, index) => context.fillText(line, 6, top + 14 + index * 14));
     }
-    if (!painted && (nativeLayers.some(layer => layer.getVisible() && layer.getSource().getFeatures().some(feature => feature.getGeometry())) || tileLayer)) throw new Error('The map has not produced a rendered image.');
+    if (!painted && (nativeLayers.some(layer => layer.getVisible() &&
+      (typeof layer.getSource().getFeatures !== 'function' || layer.getSource().getFeatures().some(feature => feature.getGeometry()))) || tileLayer)) throw new Error('The map has not produced a rendered image.');
     let dataUrl;
     try {dataUrl = canvas.toDataURL('image/png');}
     catch {throw new Error('This background does not permit Canvas image export. Check its cross-origin permissions or choose an exportable background.');}
@@ -345,6 +382,7 @@ export async function createOpenLayersCanvasWorkbench({
   function dispose() {
     if (closed) return;
     cancelInteraction(); closed = true;
+    for(const value of rasterCache.values())value.controller?.abort();rasterCache.clear();
     for (const cancel of [...pendingCaptures]) cancel();
     sdk.unByKey(eventKeys); clearNativeLayers();
     controls.dispose();
