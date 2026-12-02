@@ -56,7 +56,7 @@ export function routeInventory(publishedPaths) {
   }
   // The publisher also emits folder/index copies of flat pages. Infer actual
   // source directory indexes from the publication roots and known index sections.
-  const dirs=['/','/about','/datasets','/methods','/playbooks','/projects','/toolkit','/pipelines','/field-labs','/learning','/map-folio/temane','/noaa-coastal-imagery/reading-beyond-visible',...publicSiteRoutes.prefixes.filter(([p])=>!['/datasets','/methods','/playbooks','/toolkit','/pipelines','/field-labs','/publisher-check'].includes(p)).map(([p])=>p)];
+  const dirs=['/','/about','/datasets','/methods','/playbooks','/projects','/toolkit','/pipelines','/field-labs','/learning','/publisher-check/framework','/publisher-check/html','/publisher-check/jupyter','/publisher-check/map','/publisher-check/notebook','/map-folio/temane','/noaa-coastal-imagery/reading-beyond-visible',...publicSiteRoutes.prefixes.filter(([p])=>!['/datasets','/methods','/playbooks','/toolkit','/pipelines','/field-labs','/publisher-check','/noaa-coastal-imagery/project'].includes(p)).map(([p])=>p)];
   return [...docs.values()].map(item=>({...item,directory:dirs.includes(item.physical),canonical:canonicalPath(item.physical+(dirs.includes(item.physical)&&item.physical!=='/'?'/':''))}));
 }
 

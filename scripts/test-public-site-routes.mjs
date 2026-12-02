@@ -8,9 +8,13 @@ const paths=['index.html','datasets/index.html','datasets/worldcover.html',
   'learning/raster-vector-representation.html','learning/grid-extension.html',
   'map-folio/index.html','map-folio/temane/index.html','marine-data/index.html',
   'icimod-bhutan/index.html','noaa-coastal-imagery/reading-beyond-visible/index.html',
+  'noaa-coastal-imagery/project.html','publisher-check/framework/index.html','publisher-check/html/index.html','publisher-check/framework/methods.html',
   'public-demo.html','_file/downloads/report.html'];
 const rows=routeInventory(paths);
 assert.equal(rows.length,paths.length-1,'Downloadable HTML is not an article');
+assert.equal(rows.find(r=>r.physical==='/noaa-coastal-imagery/project').canonical,'/projects/noaa-coastal-imagery/project');
+assert.equal(rows.find(r=>r.physical==='/publisher-check/framework').canonical,'/projects/publisher-check/framework/');
+assert.equal(rows.find(r=>r.physical==='/publisher-check/framework/methods').directory,false);
 for(const redirectLegacy of [false,true]){
   const context=vm.createContext({});
   vm.runInContext(cloudFrontFunction(rows,{redirectLegacy}),context);

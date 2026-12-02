@@ -48,3 +48,16 @@ Studio preview/review/publication owns content cutovers. The origin-prefix publi
 must retain the viewer association when updating its release prefix. Roll back by
 removing only the added association with a fresh ETag; the old physical release and
 legacy paths remain available. Keep exact deployment receipts outside public source.
+
+Publication continuation also needs a bounded database response. Migration `0198`
+returns the previous release plan on the initial claim, where it validates retained
+objects. Once the current plan is sealed, that earlier plan is redundant and the
+resumed claim returns it as null. This prevents the two plans plus build/source
+proof exceeding the Data API response limit after acquiring a lease. The migration
+preserves function ownership, grants, security settings and all authorization and
+lease logic. Its focused PostgreSQL regression is
+`node --test database/test/framework-publication-resume-payload.test.mjs`.
+This is a guarded correction for the installed native claim layout. Apply it as
+an exact selected migration against a pinned existing ledger. Other function
+layouts fail closed and need their own compatibility review; the regression
+does not establish every historical or fresh-schema upgrade combination.
