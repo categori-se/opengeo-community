@@ -240,7 +240,8 @@ jobs:
       - name: Prepare the shared Canvas SDK
         run: node app/scripts/build-openlayers-canvas-runtime.mjs
       - name: Check site editing and controlled notebook save/reopen
-        run: node --test --test-name-pattern='adds a page without replacing|edits site navigation|local adapter acceptance: cell edits|local adapter acceptance: Jupyter' app/test/framework-source-import.test.mjs
+        run: >-
+          node --test --test-name-pattern='adds a page without replacing|edits site navigation|local adapter acceptance: cell edits|local adapter acceptance: Jupyter' app/test/framework-source-import.test.mjs
       - name: Check local runner boundaries without starting containers
         run: python -I -S scripts/test_integrated_local.py
       - name: Check Catalog save, map reopen, query authority and publication drafts
