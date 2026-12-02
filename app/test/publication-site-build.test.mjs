@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import {it} from 'node:test';
-import {mkdtemp,mkdir,writeFile,readFile,access,rm,symlink} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,access,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {normalizeConfig} from '@observablehq/framework/dist/config.js';
 import {build,FileBuildEffects} from '@observablehq/framework/dist/build.js';
 import {Telemetry} from '@observablehq/framework/dist/telemetry.js';
@@ -12,9 +11,12 @@ import {defaultSiteConfiguration,updateManagedSiteSource,setMarkdownDraft} from 
 it('Framework builds an unlisted page but excludes a draft from output and navigation',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'opengeo-site-controls-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   const source=join(dir,'src'),output=join(dir,'dist');await mkdir(source);
-  // Reuse only dependency caches, leaving route/build manifests in the fixture.
+  // Keep route/build manifests and the optional-library index in the fixture.
   const cache=join(source,'.observablehq/cache');await mkdir(cache,{recursive:true});
-  for(const name of ['_npm','_node'])await symlink(fileURLToPath(new URL('../src/.observablehq/cache/'+name,import.meta.url)),join(cache,name),'dir');
+  // Plain Markdown never executes these optional libraries. Seed only the local
+  // version index consulted while bundling Framework's client, without fetching
+  // library code or depending on an untracked developer cache.
+  for(const name of ['react','react-dom','@observablehq/sample-datasets','lodash','arquero','apache-arrow','d3','echarts','htl','leaflet','mapbox-gl','@observablehq/plot','topojson-client','@observablehq/inputs','d3-dsv','parquet-wasm'])await mkdir(join(cache,'_npm',name+'@0.0.0'),{recursive:true});
   const settings=defaultSiteConfiguration({title:'Evidence library',pages:[
     {name:'Ready',path:'/ready',sourcePath:'src/ready.md',section:'data',listed:true},
     {name:'Draft',path:'/draft',sourcePath:'src/draft.md',section:'data',listed:true,draft:true},
