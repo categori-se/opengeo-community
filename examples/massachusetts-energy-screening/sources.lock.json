@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "baselineRepositoryCommit": "e074fa5da5574a16f84e71faefa8e925dec46987",
+  "configurationPath": "../../app/src/data/massgis-enviroscreen.json",
+  "configurationSha256": "aa615de3b448dde8d41815116c7866a5f343d76d71ff7f021b03e43fb0e9d04d",
+  "study": {
+    "name": "Western Massachusetts study window",
+    "bbox": [
+      -73.55,
+      42.0,
+      -72.5,
+      42.8
+    ],
+    "crs": "OGC:CRS84",
+    "selection": "MA EIA operable plant points within the inclusive rectangular window; this is not a county boundary or service area."
+  },
+  "conservation": {
+    "repositoryPath": "../berkshires-acecs/data/acecs.geojson",
+    "provenancePath": "../berkshires-acecs/provenance.json",
+    "sha256": "1a436462c200365cce9235e79815e1458aabb22d4add893057172817d2e9663f",
+    "featureCount": 16,
+    "existingCatalogDatasetId": "4c476476-3c07-4984-9469-605e9d15e335",
+    "sourceVersion": 1
+  },
+  "massenviroscreen": {
+    "url": "https://s3.amazonaws.com/geospatial.data/usa/ma/opengeo/reference-archives/massgis/massenviroscreen/2026-04-18/72003a49bbd98780cd4ae6767cb4b45b0951d0f921a5c0e80830db3a2d89dc11/massgis-massenviroscreen-2026-04-18-72003a49bbd9.geojson.gz",
+    "sha256": "7e280ab1f9ea003ebf699526d281938182214c2c4acce42524da956e58049bb2",
+    "bytes": 2944146,
+    "featureCount": 5109,
+    "sourceId": "massgis-massenviroscreen-feature-layer",
+    "edition": "2026-04-18",
+    "meaning": "Retained archive; no live service substitute."
+  },
+  "infrastructure": {
+    "title": "EIA-860 2025 final, Plant and Operable generator workbooks",
+    "url": "https://www.eia.gov/electricity/data/eia860/xls/eia8602025.zip",
+    "sha256": "2b27929d26cc1da9ad6a530da1cac6718cd8496098ee560c4d47cfffd96d08ba",
+    "bytes": 23622347,
+    "inventoryYear": 2025,
+    "members": {
+      "2___Plant_Y2025.xlsx": "3c338f5e9d2647bb487dee8b3f4ed5c3fdd3e82db3b1bc5fdf206cee5470e059",
+      "3_1_Generator_Y2025.xlsx": "931e1ed0be2c6706794c196f158f779b5c8a32d08c61d748a823dfc25a3201a8"
+    },
+    "rightsUrl": "https://www.eia.gov/about/copyrights_reuse.php",
+    "attribution": "U.S. Energy Information Administration, Form EIA-860 (2025 final release)",
+    "retrievedDate": "2026-12-01"
+  },
+  "floodZones": {
+    "title": "MassGIS FEMA National Flood Hazard Layer, July 2025 edition",
+    "service": "https://arcgisserver.digital.mass.gov/arcgisserver/rest/services/FEMA/FEMA_National_Flood_Hazard_Layer/FeatureServer/0",
+    "itemId": "25febe60e4b34e2b8cdf30f3321fbb45",
+    "bbox": [
+      -73.55,
+      42.0,
+      -72.5,
+      42.8
+    ],
+    "sha256": "73455bd9cd9199e0ee518ae7a287db990021c2733316addb36b12eca7a9db267",
+    "featureCount": 6,
+    "bytes": 1983055,
+    "canonicalization": "UTF-8 JSON with sorted keys, compact separators, newline; features sorted by OBJECTID; unsimplified geometry, outSR=4326. See prepare_inputs.py.",
+    "sourcePublishedThrough": "2025-07-18",
+    "retrievedDate": "2026-12-01",
+    "informationUrl": "https://www.mass.gov/info-details/massgis-data-fema-national-flood-hazard-layer",
+    "attribution": "Federal Emergency Management Agency; MassGIS (Bureau of Geographic Information), Commonwealth of Massachusetts EOTSS",
+    "noMatchMeaning": "No intersecting retained polygon; coverage and physical exposure remain unestablished.",
+    "captureScope": "Only polygons intersecting the 144 selected EIA plant points, queried as a multipoint geometry; not complete flood-map coverage. Rechecked locally with unsimplified geometry."
+  }
+}
