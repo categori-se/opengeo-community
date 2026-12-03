@@ -77,6 +77,7 @@ function handler(event){var r=event.request,p=r.uri,k=normal(p),c=forward[k];
 if(r.method!=='GET'&&r.method!=='HEAD')return r;
 var host=r.headers.host&&r.headers.host.value;if(host==='pages.studio.opengeo.tools'){if(!legacyRedirects)return r;if(normal(p)==='/p/marine-data')return redirect('https://opengeo.tools/projects/marine-data/',r.querystring);if(normal(p)==='/p/marine-data/data-sources')return redirect('https://opengeo.tools/projects/marine-data/data-sources',r.querystring);return r;}
 if(host!=='opengeo.tools')return r;
+if(/^\\/(?:projects\\/)?map-bounds-kba(?:\\/index)?(?:\\.html)?\\/?$/.test(p))return redirect('/projects/',r.querystring);
 if(c&&p!==c){if(!legacyRedirects)return r;return redirect(c,r.querystring);}
 if(reverse[k]){var doc=reverse[k];if(p!==doc[1])return redirect(doc[1],r.querystring);r.uri=doc[0];return r;}
 var asset=/\\/(?:_[^/]+|styles|components)\\//.test(p),out;for(var i=0;i<assets.length;i++){var a=assets[i];if(p.indexOf(a[0])===0){out=alias(r,a[1]+p.slice(a[0].length),asset);if(out)return out;}}for(var j=0;j<prefixes.length;j++){var b=prefixes[j];if((b[0]!=='/marine-data'||!asset)&&p.indexOf(b[1]+'/')===0){out=alias(r,b[0]+p.slice(b[1].length),asset);if(out)return out;}}
