@@ -28,12 +28,12 @@ npm run foundations:check
 The check fails for a missing or stale direct dependency, unresolved npm version, npm license mismatch, unsafe/missing evidence path, duplicate entry, missing source/license reference, stale readable package/version/license row, or stale register counts in the community licensing guide. It checks inventory consistency; it does not certify transitive or binary distribution compliance.
 
 Local npm links resolve to their declared, repository-contained lock target and
-actual package metadata. The private `@categori/workspace-contracts` alpha.9 source
-now declares Apache-2.0 and includes LICENSE/NOTICE. The lock and inventory record
-that supplied license exactly, while retaining its private registry/publication
-review boundary. This synchronization assigns no new license or registry release
-permission. Version, source containment and license agreement remain checked;
-application code and dependency versions are unchanged.
+actual package metadata. The `@categori/workspace-contracts` alpha.11 source is
+public under Apache-2.0 and includes LICENSE/NOTICE. The lock and inventory record
+that supplied version and license exactly. Its `private: true` package metadata
+and existing local-package inventory status guard registry publication; they do
+not establish a paid feature boundary. This update adds no registry release or
+new license grant. Source containment and license agreement remain checked.
 
 ## Hosted Services Are Tracked Separately
 
@@ -49,7 +49,7 @@ application code and dependency versions are unchanged.
 | [Earcut](https://github.com/mapbox/earcut) | 3.2.3 | Lazy projected polygon topology for bounded measurement | ISC |
 | [Noble Hashes](https://github.com/paulmillr/noble-hashes) | 2.0.1 | Incremental browser archive hashing | MIT |
 | [Lezer HTML parser](https://github.com/lezer-parser/html) | 1.3.13 | Source-position-aware Notebook editing | MIT |
-| [Workspace contracts](../app/vendor/workspace-contracts) | 0.1.0-alpha.9 | Supplied private local contracts; registry publication review remains separate | Apache-2.0 |
+| [Workspace contracts](../app/vendor/workspace-contracts) | 0.1.0-alpha.11 | Public Apache-2.0 source; registry publication review remains separate | Apache-2.0 |
 | [fflate](https://github.com/101arrowz/fflate) | 0.8.3 | Size-limited browser ZIP handling | MIT |
 | [jsPDF](https://github.com/parallax/jsPDF) | 4.2.1 | Explicit browser vector PDF generation and geographic registration in Print | MIT |
 | [svg2pdf.js](https://github.com/yWorks/svg2pdf.js) | 2.8.1 | Convert the existing Print SVG scene into vector PDF through jsPDF | MIT |
