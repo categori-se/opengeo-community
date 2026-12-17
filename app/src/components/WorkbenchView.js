@@ -1,6 +1,15 @@
+import {exportRegionatedKmz} from "../lib/kmlRegionation.js";
+import {PanoramaViewer} from "./PanoramaViewer.js";
+import {KmlAdvancedControls} from "./KmlAdvancedControls.js";
+import {GeoTiffSuperOverlayExport} from "./GeoTiffSuperOverlayExport.js";
+import {TourMediaControls} from "./TourMediaControls.js";
+import {captureWorkbenchTourScene, validateWorkbenchTourScene, createWorkbenchTourSceneRuntime} from "../lib/workbenchTourSceneRuntime.js";
+import {normalizePanoramaCatalog, normalizePanoramaState, panoramaForProject, panoramaFromImageFile, verifyPanoramaScene} from "../lib/panorama.js";
+import {ACQUISITION_SOURCES, fetchAcquisitionAvailability, acquisitionEvidenceForProject} from "../lib/historicalAcquisitions.js";
+import {createSolarLightingSession, landscapeSunPosition, SOLAR_LIGHTING_MODEL} from "../lib/solarLighting.js";
+import {RasterSuperOverlayExport} from "./RasterSuperOverlayExport.js";
 import {cesiumWorkbenchContent, prepareCesiumWorkbench, cesiumWorkbenchAdapter, rendererTitle} from "../lib/cesiumWorkbench.js";
 import {cogDisplayOptions, isCogLayer} from "../lib/cogDisplay.js";
-import {initialCogView} from "../lib/cogInitialView.js";
 import {isManagedCogIdentity} from "../lib/managedCogIdentity.js";
 import {AnalysisConsole} from "./AnalysisConsole.js";
 import {WorkbenchHelp} from "./WorkbenchHelp.js";
@@ -37,19 +46,18 @@ import {identifyProjectFileFormat, readSavedProjectVersionFile} from "../lib/pro
 import {ProjectVersionExport, savedProjectVersionFile} from "./ProjectVersionExport.js";
 import {readBrowserLayerCatalog, writeBrowserLayerCatalog, clearBrowserLayerCatalog} from "../lib/browserLayerCatalogStore.js";
 import {restoreBrowserCatalogLayers} from "../lib/browserCatalogRestore.js";
-import {offeringPreferences} from "../lib/defaultDatasetOfferings.js";
 import {browserLayerReviewForProject} from "./BrowserLayerRegistration.js";
 import {accountSaveSignature, workbenchSaveState} from "../lib/workbenchSaveState.js";
 import {LayerStylePicker} from "./LayerStylePicker.js";
 import {POINT_SYMBOLS, hasPointSymbolStyle, normalizePointSymbolStyle, pointSymbolImages, pointSymbolStyleParts, pointSymbolPreviewSvg, ensurePointSymbolAssets} from "../lib/pointSymbols.js";
 import {resolveLayerStyle, referencedStylePaint, validateLayerStyleReference} from "../lib/layerStyleReference.js";
 import {maplibreAdapter, workbenchRenderer, registerArchiveProtocols} from "../lib/maplibreAdapter.js";
-import {exportRegionatedKmz} from "../lib/kmlRegionation.js";
-import {RasterSuperOverlayExport} from "./RasterSuperOverlayExport.js";
 import {createCompatibilityWorkspace} from "../lib/compatibilityWorkspace.js";
 import {canvasBasicPlacesIssue} from "../lib/openlayersCanvasContent.js";
 import {createHistoricalComparisonView, historicalComparisonIdentity} from "../lib/historicalComparisonView.js";
 import {openStaticMapExport} from "./StaticMapExport.js";
+import {ProjectStoryEditor, ProjectDashboardEditor} from "./ProjectNarrativeEditor.js";
+import {projectNarrativeState, storyLocation} from "../lib/projectNarrative.js";
 import {normalizeExportCamera} from '../lib/exportMapView.js';
 import {studioNavigationItems, demoNavigationItems, MANAGED_STUDIO_URL} from "./StudioNavigation.js";
 import {mapServerTileUrl} from "../lib/mapServer.js";
@@ -90,15 +98,8 @@ import {bindResizablePanels} from "./ResizablePanels.js";
 import {StudioAccountControls} from "./StudioAccountControls.js";
 import {directoryHref, compositionHref} from "../lib/applicationRoutes.js";
 import {CameraControls} from "./CameraControls.js";
+import {OverviewControl} from "./OverviewControl.js";
 import {MapControllerControls} from "./MapControllerControls.js";
-import {PanoramaViewer} from "./PanoramaViewer.js";
-import {KmlAdvancedControls} from "./KmlAdvancedControls.js";
-import {GeoTiffSuperOverlayExport} from "./GeoTiffSuperOverlayExport.js";
-import {TourMediaControls} from "./TourMediaControls.js";
-import {captureWorkbenchTourScene, validateWorkbenchTourScene, createWorkbenchTourSceneRuntime} from "../lib/workbenchTourSceneRuntime.js";
-import {normalizePanoramaCatalog, normalizePanoramaState, panoramaForProject, panoramaFromImageFile, verifyPanoramaScene} from "../lib/panorama.js";
-import {ACQUISITION_SOURCES, fetchAcquisitionAvailability, acquisitionEvidenceForProject} from "../lib/historicalAcquisitions.js";
-import {createSolarLightingSession, landscapeSunPosition, SOLAR_LIGHTING_MODEL} from "../lib/solarLighting.js";
 import {EsriBasemapOptions} from "./EsriBasemapOptions.js";
 import {createEsriBasemapSession, esriTileConfiguration} from "../lib/esriBasemaps.js";
 import {
@@ -298,7 +299,7 @@ import {
   sortKmlPlaceSiblings,
   updateKmlPlace
 } from "../lib/kmlPlaces.js";
-import {applyKmlGeometrySettings, summarizeKmlGeometrySettings} from "../lib/kmlGeometrySettings.js";
+import {applyKmlGeometrySettings, measureKmlAbsolutePath, summarizeKmlGeometrySettings} from "../lib/kmlGeometrySettings.js";
 import {
   KML_NETWORK_LINK_LIMITS,
   acceptKmlNetworkLinkReceipt,
@@ -484,7 +485,6 @@ function createWorkbenchView({
   datasets = [],
   allDatasets = datasets,
   browserCatalog = [],
-  autoCompatibility = false,
   onBrowserProjectCreated = null,
   onLocalProjectLoaded = null,
   localProjectRecord = null,
@@ -501,7 +501,6 @@ function createWorkbenchView({
   rendererAdapter = maplibreAdapter,
   canvasRuntimeFactory = null,
   styleAdapter = null,
-  assistantAccess = null,
   layerArchiveAccess = null,
   saveProject = null,
   saveProjectAs = null,
@@ -587,14 +586,12 @@ function createWorkbenchView({
     initialKmlLayer.kmlNetworkLinkState = kmlNetworkLinkStateForProject(project);
     dataByLayerId.set(initialKmlLayer.layerId, placesToGeojson(initialKmlPlaces));
   }
-  // Saved per-Layer KML is its own source. Full graphics must hydrate it too;
-  // waiting for the compatibility workspace leaves normal reopen maps empty.
+  replaceLayerOrder(workingLayers, normalizeProjectLayerOrder(workingLayers, project?.layerTree));
   for (const layer of workingLayers) {
     if (layer.sourceType === "kml-places" && layer.kmlDocument && !dataByLayerId.has(layer.layerId)) {
       dataByLayerId.set(layer.layerId, placesToGeojson(layer.kmlDocument));
     }
   }
-  replaceLayerOrder(workingLayers, normalizeProjectLayerOrder(workingLayers, project?.layerTree));
   const initialProjection = projectionForProject(project);
   const initialSpatialBody = spatialBodyForProject(project);
   const initialMeasurements = normalizeSavedMeasurements(project?.measurements, {
@@ -616,12 +613,13 @@ function createWorkbenchView({
     activeLayerId: project?.activeLayerId ?? workingLayers[0]?.layerId ?? null,
     activePanel: initialDatasetTarget
       ? "add"
-      : ["add", "catalog", "basemap", "processing", "query", "identify", "measure", "temporary", "history", "tour", "flight", "settings", "help"].includes(initialPanel)
+      : ["add", "catalog", "basemap", "processing", "query", "identify", "measure", "temporary", "history", "tour", "story", "dashboard", "flight", "settings", "help"].includes(initialPanel)
       ? initialPanel
       : storedUi?.activePanel ?? "style",
     activeMenu: null,
     leftPanelMode: storedUi?.leftPanelMode ?? "layers",
     activeAddSource: "vector",
+    projectDatasetLiveCollectionsOpen: new Set(),
     activeToolId: "count",
     activeProcessingModelId: Array.isArray(project?.models)
       && project.models.some(({id}) => id === project?.activeProcessingModelId)
@@ -629,6 +627,7 @@ function createWorkbenchView({
       : project?.models?.[0]?.id ?? null,
     processingModels: normalizeProcessingModels(project?.models),
     processingHistory: normalizeProcessingHistory(project?.processingHistory),
+    ...projectNarrativeState(project),
     processingRunSequence: 0,
     pmtilesDerivativeDraft: null,
     pmtilesDerivativeBusy: false,
@@ -869,7 +868,6 @@ function createWorkbenchView({
     rendererSwitchStatus: {},
     onPublicationMapExport,
     styleAdapter,
-    assistantAccess,
     layerArchiveAccess,
     esriBasemapSession: createEsriBasemapSession(),
     workspace,
@@ -880,7 +878,6 @@ function createWorkbenchView({
     datasets,
     allDatasets,
     browserCatalog,
-    autoCompatibility,
     onBrowserProjectCreated,
     onLocalProjectLoaded,
     localProjectRecord,
@@ -1024,7 +1021,6 @@ function createWorkbenchView({
   shell.__opengeoLayers = workingLayers;
   shell.__opengeoData = dataByLayerId;
   shell.openPublicationMapExport = () => exportInteractiveMap(context, "offline");
-  if (publicDemo) shell.startNewBrowserProject = () => {if (!context.disposed) newWorkspaceProject(context);};
   shell.getPrintContext = () => context.disposed ? null : context.workspaceMode ? context.compatibility.printContext() : ({
     map: state.map,
     renderer: context.rendererAdapter.id,
@@ -1074,13 +1070,16 @@ function createWorkbenchView({
     return !context.rendererSuspended && Boolean(state.map);
   };
   const accountNavigation = () => {
-    context.mapControllerControls?.stop();
     stopSunlightAnimation(context);context.solarLightingSession?.dispose();
     context.panoramaViewer?.dispose();context.panoramaViewer = null;state.panoramaView = null;
     context.kmlAdvancedControls?.dispose();context.kmlAdvancedControls = null;
     context.rasterSuperOverlayExport?.dispose();context.rasterSuperOverlayExport = null;
     context.geoTiffSuperOverlayExport?.dispose();context.geoTiffSuperOverlayExport = null;
     context.tourMediaControls?.dispose();context.tourMediaControls = null;context.tourSceneRuntime?.dispose();context.tourSceneRuntime = null;
+    context.mapControllerControls?.stop();
+    context.overviewControl?.dispose(); context.overviewControl = null;
+    state.overviewOpen = false;
+    state.projectDatasetLiveCollectionsOpen.clear();
     context.assistantPanel?.dispose();
     context.assistantPanel = null;
     context.analysisConsole?.dispose();
@@ -1136,13 +1135,14 @@ function createWorkbenchView({
     if (context.disposed) return;
     context.disposed = true;
     activity.dispose();
-    context.mapControllerControls?.dispose();
-    context.mapControllerControls = null;
     stopSunlightAnimation(context);context.solarLightingSession?.dispose();
     context.panoramaViewer?.dispose();context.panoramaViewer = null;
     context.kmlAdvancedControls?.dispose();context.rasterSuperOverlayExport?.dispose();
     context.geoTiffSuperOverlayExport?.dispose();
     context.tourMediaControls?.dispose();context.tourSceneRuntime?.dispose();
+    context.mapControllerControls?.dispose();
+    context.mapControllerControls = null;
+    context.overviewControl?.dispose(); context.overviewControl = null;
     context.compatibility?.dispose();
     context.disposeAttributesModal?.({restoreFocus: false});
     disposeHistoricalComparison(context);
@@ -1309,8 +1309,6 @@ function createWorkbenchView({
       restoreFocus();syncExpandedAttributesModal(context);return;
     }
     syncHistoricalComparison(context);
-    syncPanoramaViewer(context);
-    syncLandscapeLighting(context);
     const cogCredits = context.rendererAdapter.id === "maplibre"
       ? context.layers.filter(layer => isCogLayer(layer) && layer.visible !== false)
         .map(layer => layer.attribution ?? layer.sourceConfiguration?.attribution)
@@ -1359,6 +1357,8 @@ function createWorkbenchView({
     shell.classList.toggle("left-collapsed", !state.leftOpen);
     shell.classList.toggle("right-collapsed", !state.rightOpen);
     updateProjectionPresentation(context);
+    syncPanoramaViewer(context);
+    syncLandscapeLighting(context);
     renderTopbar(topbar, context);
     renderLeftPanel(leftPanel, context);
     renderMapChrome(mapChrome, context);
@@ -1394,10 +1394,10 @@ function createWorkbenchView({
       && !context.disposed && !context.printFrame && ownedTarget && visibleWorkbench(shell)
       && !event.target.closest("dialog, [role='dialog']")
       && !context.modalLayer.querySelector("[role='dialog']") && !context.localProjectDialog?.open) {
-      const save = workbenchCommandRegistry(context).find(command => command.id === "save");
-      if (save && !save.disabled && !shell.closest("[inert]")) {
+      const save = shell.querySelector(".gis-save-command");
+      if (save && !save.disabled && !save.closest("[inert]")) {
         event.preventDefault();
-        void save.action();
+        save.click();
         return;
       }
     }
@@ -1581,6 +1581,8 @@ function mapGraphicsUnavailable(container, context) {
   try { context.state.restoredMapViews = mapViewsForSave(map, context.state.restoredMapViews ?? context.project?.mapViews); }
   catch { /* An incomplete renderer may not have a readable camera. */ }
   try { cleanup?.(); } catch { /* Continue closing a failed renderer. */ }
+  try { context.overviewControl?.dispose(); } catch { /* Keep recovery available after control teardown. */ }
+  context.overviewControl = null;
   context.state.map = null;
   context.shell.__opengeoMap = null;
   if (!cleanup && map) try { context.rendererAdapter.disposeMap(map); } catch { /* Partial SDK setup. */ }
@@ -1601,10 +1603,6 @@ function mapGraphicsUnavailable(container, context) {
   setStatus(context, "Map graphics unavailable. Your Layers and draft are retained. Retry the map to continue.");
   context.render();
   signalPrintContextChange(context);
-  if(context.autoCompatibility&&!context.autoCompatibilityAttempted){
-    context.autoCompatibilityAttempted=true;
-    queueMicrotask(()=>{if(!context.disposed)void context.compatibility.select("openlayers-canvas");});
-  }
 }
 
 function signalPrintContextChange(context) {
@@ -1678,10 +1676,10 @@ function initializeMap(container, context, {preparedMap = null} = {}) {
     context.disconnectionObserver?.disconnect();
     safely(() => context.disposeMapEvents?.());
     context.disposeMapEvents = null;
-    safely(() => context.mapControllerControls?.dispose());
-    context.mapControllerControls = null;
     safely(() => stopSunlightAnimation(context));safely(() => context.solarLightingSession?.dispose());
     safely(() => context.panoramaViewer?.dispose());context.panoramaViewer = null;
+    safely(() => context.mapControllerControls?.dispose());
+    context.mapControllerControls = null;
     state.analysisPreviewController?.abort();
     safely(() => closeShapeEditor(context));
     safely(() => closeImageOverlayEditor(context));
@@ -1866,6 +1864,7 @@ function releaseRendererCredentials(context) {
     handle.needsInteractionRebind = Boolean(handle.mapEventHandlers?.length);
     handle.mapEventHandlers = [];
   }
+  context.overviewControl?.dispose(); context.overviewControl = null;
   state.map = null; context.shell.__opengeoMap = null;
   context.rendererAdapter.disposeMap(map);
   context.mapSurface.replaceChildren();
@@ -1991,6 +1990,7 @@ async function switchRenderingEngine(context, engineId, {resume = false, automat
     };
     disposeHistoricalComparison(context);
     context.disposeMapEvents?.();
+    context.overviewControl?.dispose(); context.overviewControl = null;
     state.map = candidate; context.rendererAdapter = adapter; context.mapSurface = surface;
     if (!resume) context.rendererPreference = engineId;
     context.rendererSky = retainedSky;
@@ -2068,19 +2068,19 @@ function bindMapEvents(context, {restoreSavedCamera = true} = {}) {
     try { fitVisibleLayers(map, layers, dataByLayerId); }
     catch { mapGraphicsUnavailable(context.mapSurface, context); }
   };
-  let disposed = false, frame = null, initialLoadReceived = false, blankStartup = false;
-  const useBlankStartup=()=>{if(blankStartup||initialLoadReceived||disposed)return false;blankStartup=true;try{map.setStyle({version:8,sources:{},layers:[{id:"unavailable-basemap",type:"background",paint:{"background-color":"#f1f5f9"}}]},{diff:false});setStatus(context,"Basemap unavailable. Loading Layers on a blank background.");return true;}catch{return false;}};
+  let disposed = false, frame = null, cachedLayerFrame = null, initialLoadReceived = false;
   const timers = [], listeners = [];
   const dispose = () => {
     if (disposed) return;
     disposed = true;
     if (frame !== null) cancelAnimationFrame(frame);
+    if (cachedLayerFrame !== null) cancelAnimationFrame(cachedLayerFrame);
     for (const timer of timers) clearTimeout(timer);
     for (const {type, handler} of listeners) try { map.off(type, handler); } catch { /* Detach the remaining callbacks. */ }
   };
   context.disposeMapEvents = dispose;
   timers.push(setTimeout(() => {
-    if (!disposed && !initialLoadReceived && state.map === map) {if(useBlankStartup())timers.push(setTimeout(()=>{if(!disposed&&!initialLoadReceived&&state.map===map)mapGraphicsUnavailable(context.mapSurface,context);},5000));else mapGraphicsUnavailable(context.mapSurface,context);}
+    if (!disposed && !initialLoadReceived && state.map === map) mapGraphicsUnavailable(context.mapSurface, context);
   }, 15000));
   const on = (type, callback) => {
     const handler = (...args) => {
@@ -2090,6 +2090,15 @@ function bindMapEvents(context, {restoreSavedCamera = true} = {}) {
     };
     listeners.push({type, handler});map.on(type, handler);
   };
+  const mapLibre = workbenchRenderer(map).id === "maplibre";
+  const scheduleCachedLayerInstall = () => {
+    if (!mapLibre || cachedLayerFrame !== null || context.printResolutionCapture) return;
+    cachedLayerFrame = requestAnimationFrame(() => {
+      cachedLayerFrame = null;
+      if (!disposed && state.map === map && !context.printResolutionCapture) installCachedDatasetLayers(context);
+    });
+  };
+  on("style.load", scheduleCachedLayerInstall);
   on("webglcontextlost", () => mapGraphicsUnavailable(context.mapSurface, context));
   on("cogstatus", event => setStatus(context, event.message));
   on("coglayerready", () => context.render());
@@ -2110,6 +2119,10 @@ function bindMapEvents(context, {restoreSavedCamera = true} = {}) {
   on("load", () => {
     initialLoadReceived = true;
     recordGlobeLoad(state.globeTelemetry);
+    // Install the base before projection/terrain can make the loaded style busy.
+    installRasterBasemap(state, activeBasemap(context));
+    captureBasemapOpacityLayers(state);
+    setBasemapOpacity(state);
     const projection = applyMapProjection(state.map, state.globe ? "globe" : "mercator");
     state.globe = projection.effective === "globe";
     state.projectionFallback = projection.fallback;
@@ -2128,9 +2141,6 @@ function bindMapEvents(context, {restoreSavedCamera = true} = {}) {
     recordGlobeCamera(state.globeTelemetry, state.map);
     updateProjectionPresentation(context);
     if (!resizeMap()) return;
-    installRasterBasemap(state, activeBasemap(context));
-    captureBasemapOpacityLayers(state);
-    setBasemapOpacity(state);
     const openScene3dActivation = currentOpenScene3dActivation(state);
     const openScene3d = applyOpenScene3d(
       state.map,
@@ -2232,7 +2242,9 @@ function bindMapEvents(context, {restoreSavedCamera = true} = {}) {
 
   on("sourcedata", (event) => {
     if (state.terrainEnabled && event.sourceId === OPEN_TERRAIN_SOURCE.sourceId
-      && event.sourceDataType === "content" && event.isSourceLoaded === true) {
+      && event.isSourceLoaded === true
+      && (event.sourceDataType === "content"
+        || (event.sourceDataType === undefined && event.coord && event.tile?.state === "loaded"))) {
       const before = state.terrainOutageGuard.snapshot();
       const after = state.terrainOutageGuard.recordSuccess(event.sourceId);
       if (after.state !== before.state) updateProjectionPresentation(context);
@@ -2244,7 +2256,6 @@ function bindMapEvents(context, {restoreSavedCamera = true} = {}) {
   });
 
   on("error", (event) => {
-    if(!initialLoadReceived&&!/webgl|graphics context|context lost/i.test(event?.error?.message??""))useBlankStartup();
     // Source/network errors belong to their existing recovery paths. A failed
     // graphics context cannot recover by waiting for source loading or map idle.
     const message = String(event?.error?.message ?? event?.message ?? "");
@@ -2408,7 +2419,6 @@ function renderTopbar(topbar, context) {
   appNav.className = "gis-app-nav";
   appNav.ariaLabel = "Application navigation";
   appNav.append(...(context.demoSurface ? demoNavigationItems() : studioNavigationItems(context.persistenceMode === "fixture" ? "fixture" : null))
-    .filter(item => item.id !== "credits")
     .filter(item => !context.projectSwitcher || ["projects", "data", "styles", "collections", "publishing", "credits"].includes(item.id))
     .map(item => navLink(item.label, item.href)));
 
@@ -2426,20 +2436,15 @@ function renderTopbar(topbar, context) {
   const workspaceSelect = document.createElement("select");
   workspaceSelect.className = "gis-workspace-select";
   workspaceSelect.ariaLabel = context.demoSurface ? "Switch public project or map" : landingMode ? "Current Project" : "Switch access workspace";
-  workspaceSelect.disabled = publicDemo ? publicWorkspaceOptions.length < 2 : landingMode;
-  if (landingMode && !publicDemo) workspaceSelect.title = "Create or open a project to use the workspace switcher";
+  workspaceSelect.disabled = landingMode || (publicDemo && publicWorkspaceOptions.length < 2);
+  if (landingMode) workspaceSelect.title = "Create or open a project to use the workspace switcher";
   else if (publicDemo) workspaceSelect.title = "Switch between public demonstration projects and reviewed map presets";
-  if (context.demoSurface && landingMode) {
-    const prompt = document.createElement("option");
-    prompt.value = "";prompt.textContent = "Choose an example map…";prompt.disabled = true;prompt.selected = true;
-    workspaceSelect.append(prompt);
-  }
   if (publicDemo && publicMapOptions.length) {
-    const featured = publicWorkspaceOptions.find(({pageId}) => !publicMapOptions.some(map => map.pageId === pageId));
-    if (featured) workspaceSelect.append(selectOption({
-      value: featured.pageId,
-      title: featured.title,
-      selected: featured.pageId === context.projectNavigation.activePageId
+    const starter = publicWorkspaceOptions.find(({pageId}) => pageId === "community-facilities");
+    if (starter) workspaceSelect.append(selectOption({
+      value: starter.pageId,
+      title: starter.title,
+      selected: starter.pageId === context.projectNavigation.activePageId
     }));
     const groupedOptions = new Map();
     for (const candidate of publicMapOptions) {
@@ -2465,11 +2470,11 @@ function renderTopbar(topbar, context) {
     }
   }
   workspaceSelect.addEventListener("change", () => {
+    if (landingMode) return;
     if (publicDemo) {
       context.projectNavigation?.onSelectPage?.(workspaceSelect.value);
       return;
     }
-    if (landingMode) return;
     if (workspaceSelect.value && workspaceSelect.value !== workspace?.workspaceId) {
       location.href = projectHref(workspaceSelect.value, {
         adapterKind: fixtureAdapterKind(context.persistenceMode)
@@ -2483,18 +2488,6 @@ function renderTopbar(topbar, context) {
   menus.ariaLabel = "Full workspace menus";
   for (const menu of toolbarMenus(context)) {
     menus.append(menuButton(menu, context));
-  }
-  if (context.assistantAccess) {
-    const assistant = actionButton("AI assistant", () => {
-      state.mapOnly = false;
-      togglePlugin(context, "assistant");
-      context.render();
-      topbar.querySelector(".gis-ai-assistant-command")?.focus();
-    });
-    assistant.classList.add("gis-ai-assistant-command");
-    assistant.setAttribute("aria-expanded", String(state.activePanel === "assistant" && state.rightOpen));
-    assistant.title = "Open map chat and source-cited baseline assistance.";
-    menus.append(assistant);
   }
 
   const toolstrip = document.createElement("div");
@@ -2540,13 +2533,15 @@ function renderTopbar(topbar, context) {
   const commands = workbenchCommandRegistry(context);
   const saveCommand = commands.find(({id}) => id === "save");
   const saveAsCommand = commands.find(({id}) => id === "save-as");
-  const saveMenu = menuButton({id: "save-actions", label: "Save", sections: [[
-    menuAction(saveCommand.label, saveCommand.action, {disabled: saveCommand.disabled, title: saveCommand.title, shortcut: "Ctrl/⌘ S"}),
-    menuAction(saveAsCommand.label, saveAsCommand.action, {disabled: saveAsCommand.disabled, title: saveAsCommand.title})
-  ]]}, context);
-  saveMenu.classList.add("gis-save-menu");
-  const themeAction = state.colorMode === "dark" ? "Switch to light mode" : "Switch to dark mode";
-  const mode = iconButton(themeAction, state.colorMode === "dark" ? "☀" : "☾", () => {
+  const save = actionButton(saveCommand.label, saveCommand.action);
+  save.disabled = saveCommand.disabled;
+  save.title = saveCommand.title;
+  save.classList.add("gis-save-command");
+  const saveAs = actionButton(saveAsCommand.label, saveAsCommand.action);
+  saveAs.disabled = saveAsCommand.disabled;
+  saveAs.title = saveAsCommand.title;
+  saveAs.classList.add("gis-save-as-command");
+  const mode = actionButton(state.colorMode === "dark" ? "Light" : "Dark", () => {
     state.colorMode = state.colorMode === "dark" ? "light" : "dark";
     saveWorkbenchColorMode(state.colorMode);
     if (state.portalConfiguration) {
@@ -2562,7 +2557,7 @@ function renderTopbar(topbar, context) {
     setStatus(context, `${state.colorMode} app theme`);
   });
   mode.classList.add("gis-theme-command");
-  right.append(roleBadge, saveIndicator, saveMenu, mode);
+  right.append(roleBadge, saveIndicator, save, saveAs, mode);
   if (publicDemo && !context.printFrame) right.append(actionButton("On this device", () => void openPersonalProjects(context)));
   const mapOnly = actionButton(state.mapOnly ? "Show tools" : "Map only", () => {
     setMapOnly(context, !state.mapOnly);
@@ -2571,7 +2566,7 @@ function renderTopbar(topbar, context) {
   mapOnly.classList.add("gis-map-only-command");
   mapOnly.title = state.mapOnly ? "Restore panels and map controls" : "Hide Layers, Inspector and all map controls";
   mapOnly.setAttribute("aria-pressed", String(Boolean(state.mapOnly)));
-  visibility.insertBefore(mapOnly, controls);
+  right.append(mapOnly);
   if (context.accountControls) right.append(context.accountControls);
 
   if (context.rendererAdapter.id === "cesium") {
@@ -2902,11 +2897,9 @@ function bindCompactPanelTransitions(context) {
         rightOpen: context.state.rightOpen
       };
       context.state.leftOpen = false;
-      // Keep an ongoing assistant or modal table available as a bottom sheet.
-      context.state.rightOpen = Boolean(
-        context.state.rightOpen && context.state.activePanel === "assistant"
-        || context.state.attributesExpanded && context.state.activePanel === "attributes"
-      );
+      // The expanded table owns modal focus. Keep its inspector mounted and
+      // visible when zoom or viewport changes enter the compact layout.
+      context.state.rightOpen = Boolean(context.state.attributesExpanded && context.state.activePanel === "attributes");
       context.render();
       return;
     }
@@ -3068,6 +3061,8 @@ function toolbarMenus(context) {
           menuAction("Analysis console", () => toggleAnalysisConsole(context), {shortcut: "Ctrl+`"}),
           menuAction(state.mapOnly ? "Show panels and tools" : "Map only", () => setMapOnly(context, !state.mapOnly)),
           menuAction("Camera tour", () => openCameraTourPanel(context)),
+          menuAction("Project story", () => {state.activePanel = "story"; state.rightOpen = true; context.render();}),
+          menuAction("Project dashboard", () => {state.activePanel = "dashboard"; state.rightOpen = true; context.render();}),
           menuAction("Flight simulator", () => openFlightSimulatorPanel(context), {
             disabled: state.spatialBody.id !== "earth",
             title: state.spatialBody.id === "earth" ? "Open flight simulator" : "Flight simulator is available for Earth projects"
@@ -3216,6 +3211,8 @@ function toolbarMenus(context) {
           menuAction("Measure circle area", () => beginMeasurement(context, "circle")),
           menuAction("Imagery history", () => openHistoricalImageryPanel(context)),
           menuAction("Camera tour", () => openCameraTourPanel(context)),
+          menuAction("Project story", () => {state.activePanel = "story"; state.rightOpen = true; context.render();}),
+          menuAction("Project dashboard", () => {state.activePanel = "dashboard"; state.rightOpen = true; context.render();}),
           menuAction("Flight simulator", () => openFlightSimulatorPanel(context), {
             disabled: state.spatialBody.id !== "earth",
             title: state.spatialBody.id === "earth" ? "Open flight simulator" : "Flight simulator is available for Earth projects"
@@ -3790,6 +3787,8 @@ function appendPlaceNodes(parent, children, context) {
       try {
         applyKmlPlacesDocument(context, updateKmlPlace(context.state.kmlPlaces, child.id, {visibility: visible.checked}),
           `${visible.checked ? "Shown" : "Hidden"} ${child.name}. Save the Project to retain visibility.`);
+        [...context.shell.querySelectorAll("[data-place-id]")].find(item => item.dataset.placeId === child.id)
+          ?.querySelector('input[type="checkbox"]')?.focus();
       } catch (error) {setStatus(context, `Place visibility failed safely (${error?.code ?? "invalid_place"}).`);}
     });
     if (child.kind === "folder") {
@@ -3802,6 +3801,8 @@ function appendPlaceNodes(parent, children, context) {
         try {
           applyKmlPlacesDocument(context, updateKmlPlace(context.state.kmlPlaces, child.id, {open: details.open}),
             `${details.open ? "Expanded" : "Collapsed"} ${child.name}. Save the Project to retain it.`);
+          [...context.shell.querySelectorAll("[data-place-id]")].find(item => item.dataset.placeId === child.id)
+            ?.querySelector("summary")?.focus();
         } catch (error) {setStatus(context, `Folder expansion failed safely (${error?.code ?? "invalid_place"}).`);}
       });
       const summary = document.createElement("summary");
@@ -4279,6 +4280,15 @@ function kmlPlaceGeometryEditor(place, draft, editable) {
   element.className = "gis-kml-geometry-editor";
   element.append(textElement("summary", "Altitude and geometry"), textElement("p",
     "Changing a setting applies it to this Place's geometries. Mixed settings stay unchanged until you choose a value. Edge following applies to paths and polygons. These are KML source settings; this map shows the geometry in 2D."));
+  const absolutePath = measureKmlAbsolutePath(place);
+  if (absolutePath) {
+    const metric = textElement("p", absolutePath.status === "available"
+      ? `3D coordinate path: ${formatMeasurementDistance(absolutePath.distanceMeters)} (${absolutePath.distanceMeters.toFixed(3)} metres). ${absolutePath.segmentCount} straight coordinate segments on Earth's mean sphere. Source KML absolute altitudes are used unchanged; vertical datum is not converted, provider accuracy and uncertainty are unknown. This is not sampled terrain distance or a survey measurement.`
+      : "3D coordinate path unavailable: every vertex needs an explicit valid XYZ coordinate and absolute altitude mode. Relative or clamped heights are not replaced with terrain samples.");
+    metric.className = "gis-kml-absolute-path";
+    metric.dataset.kmlAbsolutePath = absolutePath.status;
+    element.append(metric);
+  }
   const grid = document.createElement("div");
   grid.className = "gis-form-grid";
   const fields = new Map(), initial = new Map();
@@ -6585,6 +6595,9 @@ function setMapOnly(context, enabled) {
 function renderMapChrome(chrome, context) {
   const {state} = context;
   if (context.cameraControls?.isInteracting()) return;
+  if (context.overviewControl && (!context.overviewControl.isCurrentMap() || state.mapOnly || !state.mapControlsOpen)) {
+    context.overviewControl.dispose(); context.overviewControl = null;
+  }
   if (state.queryResult && state.queryDraft?.datasetId !== activeLayer(context)?.datasetId) {
     state.queryResult = null;
     state.querySelectedFeatureId = null;
@@ -6632,8 +6645,22 @@ function renderMapChrome(chrome, context) {
     button.setAttribute("aria-pressed", String(Boolean(state[key])));
     return button;
   };
+  if (!context.overviewControl) {
+    const overviewAdapter = context.rendererAdapter;
+    context.overviewControl = OverviewControl(() => context.disposed || context.queryLocationScopeInvalid ? null : state.map, {
+      open: Boolean(state.overviewOpen), onOpenChange: open => {state.overviewOpen = open;},
+      getGeography: () => context.layers.filter(layer => layer.visible !== false).map(layer => context.dataByLayerId.get(layer.layerId)).filter(Boolean),
+      createMap: options => {
+        overviewAdapter.initialize();
+        return overviewAdapter.createMap({...options, style: rendererStyle(options.style, overviewAdapter.id),
+          transformRequest: (url,type) => state.mapFontSession.transformRequest(url,type,context.esriBasemapSession.transformRequest,overviewAdapter.id)});
+      },
+      disposeMap: map => overviewAdapter.disposeMap(map)
+    });
+  }
   right.append(
     camera.element,
+    context.overviewControl.element,
     iconButton("Zoom in", "+", () => state.map?.zoomIn()),
     iconButton("Zoom out", "-", () => state.map?.zoomOut()),
     modeButton("globe", state.globe ? "Mercator projection" : "Globe projection", "Globe", () => toggleProjection(context)),
@@ -6697,6 +6724,7 @@ function renderMapChrome(chrome, context) {
 
   const plugins = activePluginOverlay(context);
   chrome.append(right);
+  context.overviewControl?.update();
   const basemapAlert = basemapRuntimeAlert(context);
   if (basemapAlert) chrome.append(basemapAlert);
   if (state.mapAuthoring) chrome.append(mapAuthoringGuide(context));
@@ -6829,6 +6857,8 @@ function panelTitle(panel) {
     temporary: "Temporary Work",
     history: "Historical Imagery",
     tour: "Camera Tour",
+    story: "Project Story",
+    dashboard: "Project Dashboard",
     flight: "Flight Simulator",
     controls: "Map Controls",
     catalog: "Data catalog",
@@ -6869,7 +6899,46 @@ function inspectorTab(label, active, action) {
   return button;
 }
 
+function projectNarrativePanel(context) {
+  const {state} = context;
+  const editable = !context.queryLocationScopeInvalid && canOrganizeProject(context);
+  const commit = patch => {
+    if (!editable || context.queryLocationScopeInvalid || !canOrganizeProject(context)) return;
+    Object.assign(state, patch);
+    saveLocalDraft(context);
+    setStatus(context, "Project narrative updated. Save the Project to retain these changes.");
+    context.render();
+  };
+  if (state.activePanel === "dashboard") return ProjectDashboardEditor({
+    widgets: state.widgets, dashboardColumns: state.dashboardColumns,
+    layers: context.layers, dataByLayerId: context.dataByLayerId, editable, onChange: commit
+  });
+  return ProjectStoryEditor({storymap: state.storymap, editable,
+    onChange: storymap => commit({storymap}),
+    captureView: () => {
+      const map = state.map;
+      if (!map || context.rendererAdapter.id !== "maplibre") throw Error("Use the MapLibre map to capture a chapter view.");
+      const center = map.getCenter();
+      return storyLocation({center: [center.lng, center.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing()});
+    },
+    previewView: (location, transition) => {
+      if (!state.map || context.rendererAdapter.id !== "maplibre") throw Error("Use the MapLibre map to preview a chapter.");
+      const method = ["flyTo", "easeTo", "jumpTo"].includes(transition) ? transition : "flyTo";
+      state.map[method]({...location, essential: false});
+    },
+    exportStory: storymap => {
+      const map = state.map;
+      if (!map || context.rendererAdapter.id !== "maplibre" || !map.getStyle()) throw Error("Wait for the MapLibre style before exporting.");
+      const title = storymap.title || context.project?.name || "Project story";
+      openStaticMapExport({map, title, storymap, initialMode: "offline",
+        savedProjectOrigin: context.savedProjectOrigin, layers: context.layers, handles: state.layerHandles,
+        download: html => downloadBlob(`${slug(title)}.story.html`, html, "text/html;charset=utf-8")});
+    }
+  });
+}
+
 function panelBody(context) {
+  if (["story", "dashboard"].includes(context.state.activePanel)) return projectNarrativePanel(context);
   if (context.state.activePanel === "assistant") return assistantPanel(context);
   if (context.state.activePanel === "renderer") {
     context.rendererPanel ??= RendererPanel({
@@ -9997,8 +10066,24 @@ function projectDatasetChoices(context) {
       live.disabled = processingFailed || !targetCanEdit;
       const disclosure = document.createElement("details");
       disclosure.className = "gis-project-dataset-live-collection";
+      // This state belongs only to this Workbench/account scope and exact version.
+      const disclosureKey = JSON.stringify([dataset.datasetId, selectedVersionId]);
+      const openCollections = context.state.projectDatasetLiveCollectionsOpen;
+      disclosure.open = !context.queryLocationScopeInvalid && openCollections.has(disclosureKey);
+      const currentDisclosure = () => !context.disposed && !context.queryLocationScopeInvalid
+        && disclosure.isConnected && context.shell.contains(disclosure)
+        && context.datasets.includes(dataset) && selectedProjectDatasetVersion(context, dataset) === selectedVersionId;
+      const rememberOpen = open => open ? openCollections.add(disclosureKey) : openCollections.delete(disclosureKey);
       const summary = textElement("summary", "Editable feature collection");
       summary.setAttribute("aria-label", `Editable feature collection for ${dataset.title}`);
+      summary.addEventListener("click", event => {
+        // Native summary activation (including keyboard clicks) toggles after
+        // this handler; retain intent before an asynchronous render replaces it.
+        if (!event.defaultPrevented && currentDisclosure()) rememberOpen(!disclosure.open);
+      });
+      disclosure.addEventListener("toggle", () => {
+        if (currentDisclosure()) rememberOpen(disclosure.open);
+      });
       disclosure.append(summary, live, textElement("small",
         "Authoritative features use an existing editable collection and its current generation, not the saved upload version. This action does not create a collection."));
       record.append(disclosure);
@@ -10171,7 +10256,7 @@ async function loadPersistedDatasetLayers(context) {
       || context.loadingDatasetLayerIds.has(layer.layerId)) continue;
     const sourceIdentity = persistedLayerSourceIdentity(layer);
     if (layer.sourceType === "external-feature-reference") {
-      if (layer.visible !== false && context.state.map) {
+      if (layer.visible !== false && context.state.map?.isStyleLoaded?.()) {
         void loadLiveExternalFeatureLayer(context, layer, {announce: false});
       }
       continue;
@@ -10287,7 +10372,8 @@ function installCachedDatasetLayers(context) {
       layers: context.layers,
       dataByLayerId: context.dataByLayerId,
       layerHandles: context.state.layerHandles,
-      install: (layer, geojson) => addMapLayer(context.state, layer, geojson, context.datasets),
+      allowPendingSources: context.state.map != null && workbenchRenderer(context.state.map).id === "maplibre",
+      install: (layer, geojson, options) => addMapLayer(context.state, layer, geojson, context.datasets, options),
       syncOrder: () => syncLayerOrder(context)
     });
   } finally {
@@ -10777,16 +10863,12 @@ function wfsFeatureForm(context) {
     ["MultiPolygon", "MultiPolygon"]
   ]);
   const pageSize = textInput("Page size · 1–1000", "1000");
-  const outputFormat = selectInput("WFS response format", "application/json", [
-    ["application/json", "GeoJSON"],
-    ["application/gml+xml; version=3.2", "GML 3.2 · simple WGS84 features"]
-  ]);
   const attribution = textInput("Attribution", "Source agency");
   const limits = document.createElement("div");
   limits.className = "gis-callout";
   limits.append(
     textElement("strong", "Known collection registration"),
-    textElement("span", "Enter one reviewed WFS 2.0 collection and a stable sort field. GML 3.2 reads simple two-dimensional CRS84 geometry and retains attributes as source text. The geometry property stays separate from the selected attributes. Protected copies separately require GeoJSON extraction.")
+    textElement("span", "Enter one reviewed WFS 2.0 collection and a stable sort field. The geometry property stays separate from the selected attributes. Protected copies use bounded GeoJSON extraction.")
   );
   const register = externalSourceRegistrationButton(context, "wfs", "Register WFS feature source", () => {
     void registerExternalSource(context, {
@@ -10796,7 +10878,6 @@ function wfsFeatureForm(context) {
         url: url.input.value,
         version: "2.0.0",
         typeName: typeName.input.value,
-        ...(outputFormat.input.value !== "application/json" ? {outputFormat: outputFormat.input.value} : {}),
         geometryName: geometryName.input.value,
         fields: commaSeparatedFields(fields.input.value),
         sortBy: sortBy.input.value,
@@ -10804,14 +10885,13 @@ function wfsFeatureForm(context) {
         pageSize: Number(pageSize.input.value),
         attribution: attribution.input.value || null
       }
-    }, {offerProtectedCopy: outputFormat.input.value === "application/json", returnFocusKey: "register-wfs"});
+    }, {offerProtectedCopy: true, returnFocusKey: "register-wfs"});
   });
   register.dataset.preservationReturnFocus = "register-wfs";
   form.append(
     title.wrapper,
     url.wrapper,
     typeName.wrapper,
-    outputFormat.wrapper,
     geometryName.wrapper,
     fields.wrapper,
     sortBy.wrapper,
@@ -10991,8 +11071,7 @@ async function loadLiveExternalFeatureLayer(context, layer, {force = false, anno
     const map = context.state.map;
     const source = map?.getSource?.(sourceId(layer));
     if (source?.setData) source.setData(geojson);
-    // A style stays usable while another source parses; isStyleLoaded() can be false.
-    else if (map) addMapLayer(context.state, layer, geojson, context.datasets);
+    else if (map?.isStyleLoaded?.()) addMapLayer(context.state, layer, geojson, context.datasets);
     syncLayerOrder(context);
     if (announce) {
       const limited = geojson.opengeo.mayBeTruncated
@@ -12492,67 +12571,6 @@ function cameraTourPanel(context) {
   return panel;
 }
 
-function workbenchTourRuntime(context) {
-  context.tourSceneRuntime ??= createWorkbenchTourSceneRuntime(context, {
-    applyHistory: async (value, {signal} = {}) => {
-      const next = historicalImageryForSave(value);
-      if (JSON.stringify(next) === JSON.stringify(context.state.historicalImagery)) return;
-      context.state.historicalImagery = next;
-      const target = next.compareShowing === "comparison" ? "comparison" : "primary";
-      const selection = target === "comparison" ? next.comparison : next.selection;
-      const source = historicalImagerySource(next.sourceId);
-      const basemapId = next.enabled && historicalImageryBasemap({sourceId: source.sourceId,
-        sourceRevision: source.sourceRevision, selection}).basemapId;
-      if (next.enabled && activeBasemap(context)?.basemapId !== basemapId) {
-        if (!displayHistoricalImagerySelection(context, selection, target, {preserveCamera: false})) throw Error("tour_history_unavailable");
-      } else {syncSunlightGuide(context.state);context.render();}
-      await waitForTourComposition(context, signal);
-    },
-    applySunlight: value => {context.state.historicalImagery.sunlight = structuredClone(value);syncSunlightGuide(context.state);syncLandscapeLighting(context);},
-    applyPanorama: view => {
-      context.state.panoramaView = view;syncPanoramaViewer(context);
-      if (view && context.panoramaViewer) context.panoramaViewer.setPose(view);
-    }, onStatus: message => setStatus(context, message)
-  });return context.tourSceneRuntime;
-}
-
-function waitForTourComposition(context, signal) {
-  signal?.throwIfAborted();
-  if (!context.state.basemapRuntimeSwitchPending) return Promise.resolve();
-  const map = context.state.map, revision = context.state.basemapSwitchRevision;
-  return new Promise((resolve, reject) => {
-    let timer, deadline, finished = false;
-    const finish = error => {
-      if (finished) return;finished = true;clearTimeout(timer);clearTimeout(deadline);
-      signal?.removeEventListener("abort", aborted);if (error) reject(error);else resolve();
-    };
-    const aborted = () => finish(signal.reason ?? Error("tour_scene_cancelled"));
-    const check = () => {
-      if (context.disposed || context.queryLocationScopeInvalid || context.state.map !== map
-        || context.state.basemapSwitchRevision !== revision) return finish(Error("tour_history_scope_changed"));
-      if (!context.state.basemapRuntimeSwitchPending) return finish();
-      timer = setTimeout(check, 16);
-    };
-    deadline = setTimeout(() => finish(Error("tour_history_readiness_timeout")), BASEMAP_ACTIVATION_LIMITS.timeoutMilliseconds);
-    signal?.addEventListener("abort", aborted, {once: true});check();
-  });
-}
-
-async function applyTourSceneAndCamera(context, frame, {playing = false, signal} = {}) {
-  if (!frame.scene) return applyCameraTourFrame(context, frame);
-  try {
-    if (frame.layerVisibility) validateCameraTourLayers(context, frame.layerVisibility);
-    await workbenchTourRuntime(context).apply(frame, {playing, signal});
-    signal?.throwIfAborted();
-    if (context.disposed || context.queryLocationScopeInvalid) return false;
-    return applyCameraTourFrame(context, frame);
-  } catch (error) {
-    if (signal?.aborted || context.disposed) return false;
-    stopCameraTourPlayback(context, {reset: false, render: false, announce: false});
-    setStatus(context, `Tour stopped before the requested view could be applied (${error.code ?? error.message}).`);context.render();return false;
-  }
-}
-
 function cameraTourImportControl(context) {
   const section = editorSection(
     "OpenGeo Studio tour file",
@@ -13828,157 +13846,7 @@ function historicalImageryPanel(context) {
   return panel;
 }
 
-async function refreshHistoricalAcquisitions(context) {
-  const {state} = context, sourceId = state.historicalImagery.sourceId;
-  if (context.disposed || context.queryLocationScopeInvalid || state.historicalAvailabilityBusy || !state.map || !ACQUISITION_SOURCES[sourceId]) return;
-  const center = state.map.getCenter(), position = [((center.lng + 180) % 360 + 360) % 360 - 180, center.lat];
-  const dates = reviewedHistoricalDates(sourceId), controller = new AbortController();
-  state.historicalAvailabilityAbortController?.abort();state.historicalAvailabilityAbortController = controller;
-  state.historicalAvailabilityBusy = true;state.historicalAvailabilityMessage = "Checking acquisition footprints at the captured map center…";context.render();
-  try {
-    const result = await fetchAcquisitionAvailability(sourceId, {position,
-      startDate: state.historicalAcquisitionStart ?? dates[0], endDate: state.historicalAcquisitionEnd ?? dates.at(-1), signal: controller.signal});
-    if (context.disposed || context.queryLocationScopeInvalid || state.historicalAvailabilityAbortController !== controller || state.historicalImagery.sourceId !== sourceId) return;
-    state.acquisitionAvailability = result;state.historicalAvailability = result.dates;state.historicalAvailabilityStatus = "spatial-acquisition-metadata";
-    state.historicalAvailabilityMessage = `${result.dates.length} acquisition dates with metadata footprints at ${position[1].toFixed(5)}, ${position[0].toFixed(5)}. ${result.complete ? "Reported search page complete." : "Bounded result page is incomplete; absence is not evidence of no coverage."} ${result.unknownFootprints} returned records lack an accepted footprint. Camera movements do not change this captured point.`;
-    saveLocalDraft(context);setStatus(context, "Acquisition dates checked at the captured map center.");
-  } catch (error) {
-    if (controller.signal.aborted || context.disposed) return;
-    state.historicalAvailabilityMessage = `Acquisition check unavailable (${error.code ?? "provider_unavailable"}). Previous dates and their stated coverage scope remain.`;
-    setStatus(context, "Acquisition metadata could not be checked; no coverage was inferred.");
-  } finally {if (state.historicalAvailabilityAbortController === controller) {state.historicalAvailabilityBusy = false;state.historicalAvailabilityAbortController = null;if (!context.disposed) context.render();}}
-}
-
-function stopSunlightAnimation(context) {
-  if (context.state.solarLightingTimer) clearInterval(context.state.solarLightingTimer);
-  context.state.solarLightingTimer = null;
-}
-
-function syncLandscapeLighting(context) {
-  const {state} = context;
-  if (!state.historicalImagery.sunlight.landscapeLighting || context.rendererAdapter.id !== "maplibre") {context.solarLightingSession?.stop();return false;}
-  if (!state.map?.isStyleLoaded?.()) return false;
-  try {
-    if (!state.terrainEnabled || state.terrainFallback) throw Error("sunlight_terrain_required");
-    context.solarLightingSession ??= createSolarLightingSession(() => state.map);
-    state.landscapeLightingResult = context.solarLightingSession.apply(state.historicalImagery.sunlight.dateTime);return true;
-  } catch (error) {
-    context.solarLightingSession?.stop();stopSunlightAnimation(context);state.historicalImagery.sunlight.landscapeLighting = false;
-    state.landscapeLightingResult = null;setStatus(context, error.message === "sunlight_terrain_required" ? "Enable terrain in Map controls before lighting the landscape." : "Landscape lighting is unavailable at this view or time.");return false;
-  }
-}
-
-function panoramaPanel(context) {
-  const {state} = context;
-  const panel = editorSection("Panoramic imagery", "Open reviewed equirectangular PNG/JPEG images stored privately in this Project. No street-imagery provider, remote image request or location tracking is enabled.");
-  panel.classList.add("gis-panorama-panel");
-  if (state.panoramaError) {panel.append(textElement("p", `Saved panorama content is invalid (${state.panoramaError}) and retained. Export the Project before repairing that source.`));return panel;}
-  const scenes = state.panoramaCatalog.scenes;
-  state.panoramaSelectedId ??= scenes[0]?.id;
-  if (scenes.length) {
-    panel.append(selectField("Panorama scene", state.panoramaSelectedId, scenes.map(scene => [scene.id, scene.title]), value => {state.panoramaSelectedId = value;context.render();}));
-    const selected = scenes.find(scene => scene.id === state.panoramaSelectedId) ?? scenes[0];
-    panel.append(compactKeyValues({"Attribution": selected.rights.attribution, "License": selected.rights.license,
-      "Captured position": `${selected.position[1]}, ${selected.position[0]}`, "Asset SHA256": selected.asset.sha256,
-      "Privacy": "Reviewed by importer", "Export": selected.rights.exportAllowed ? "Permitted by importer" : "Disabled"}),
-    actionButton("Enter panorama", () => {state.panoramaView = {sceneId: selected.id, ...selected.initialPose};syncPanoramaViewer(context);saveLocalDraft(context);}));
-    const photo = actionButton("Create KML PhotoOverlay from panorama", () => {
-      if (!canOrganizeProject(context) || context.disposed || context.queryLocationScopeInvalid) return;
-      if (!selected.rights.exportAllowed) {setStatus(context, "Review and permit panorama export before creating a portable PhotoOverlay.");return;}
-      try {
-        const document = structuredClone(state.kmlPlaces ?? createPlacesDocument());
-        const path = `panoramas/${selected.id}.${selected.asset.mediaType === "image/png" ? "png" : "jpg"}`;
-        const dataBase64 = selected.asset.dataUrl.split(",")[1];
-        if (!document.resources.some(resource => resource.path === path)) document.resources.push({path, mediaType: selected.asset.mediaType,
-          byteLength: atob(dataBase64).length, dataBase64});
-        const next = addKmlPlace(document, document.id, {kind: "photo-overlay", name: selected.title,
-          description: `${selected.rights.attribution} · ${selected.rights.license} · reviewed private source SHA256 ${selected.asset.sha256}`,
-          icon: {href: path}, point: [...selected.position, 1.7], altitudeMode: "relativeToGround", shape: "sphere", rotation: 0,
-          viewVolume: {leftFov: -180, rightFov: 180, bottomFov: -90, topFov: 90, near: 1},
-          imagePyramid: {tileSize: 256, maxWidth: selected.asset.width, maxHeight: selected.asset.height, gridOrigin: "lowerLeft"},
-          view: {type: "Camera", longitude: selected.position[0], latitude: selected.position[1], altitude: 1.7,
-            heading: selected.initialPose.heading, tilt: 90 - selected.initialPose.pitch, roll: 0, altitudeMode: "relativeToGround"}});
-        state.selectedKmlPlaceId = findNewestKmlPlace(document, next)?.id ?? null;
-        applyKmlPlacesDocument(context, next, "Created a portable spherical PhotoOverlay with its original image. Save the Project to retain it.");saveLocalDraft(context);
-      } catch (error) {setStatus(context, `PhotoOverlay was not created (${error.code ?? "resource_limit"}). The original panorama is retained.`);}
-    });photo.disabled = !canOrganizeProject(context) || !selected.rights.exportAllowed;panel.append(photo);
-    if (scenes.length > 1) {
-      const destination = selectField("Linked panorama", scenes.find(scene => scene.id !== selected.id)?.id,
-        scenes.filter(scene => scene.id !== selected.id).map(scene => [scene.id, scene.title]), () => {});
-      const linkButton = actionButton("Add panorama movement link", () => {
-        if (!canOrganizeProject(context) || context.disposed || context.queryLocationScopeInvalid) return;
-        const target = destination.querySelector("select").value;
-        if (!selected.links.some(link => link.sceneId === target)) selected.links.push({sceneId: target, heading: 0});
-        try {state.panoramaCatalog = normalizePanoramaCatalog(state.panoramaCatalog);saveLocalDraft(context);context.render();}
-        catch (error) {selected.links = selected.links.filter(link => link.sceneId !== target);setStatus(context, `Panorama link not added (${error.code}).`);}
-      });linkButton.disabled = !canOrganizeProject(context);panel.append(destination, linkButton);
-    }
-  } else panel.append(textElement("p", "No panoramic coverage is registered. Import a reviewed image; missing coverage never redirects to another location."));
-  if (state.pendingPhotoPanorama) {
-    const {place, document: sourceDocument} = state.pendingPhotoPanorama;
-    const review = editorSection(`Review PhotoOverlay: ${place.name}`, "Only a complete, unrotated equirectangular sphere with an embedded PNG/JPEG is admitted to this viewer. Other KML content remains preserved and disclosed.");
-    const credit = textInput("PhotoOverlay attribution", ""), terms = textInput("PhotoOverlay license or permission", "");let privacy = false;
-    review.append(credit.wrapper, terms.wrapper, checkField("I reviewed this PhotoOverlay image and its identifying details", false, value => {privacy = value;}),
-      actionButton("Open reviewed PhotoOverlay", async () => {
-        if (context.disposed || context.queryLocationScopeInvalid) return;
-        try {
-          if (place.shape !== "sphere" || (place.rotation ?? 0) !== 0 || place.viewVolume?.leftFov !== -180
-            || place.viewVolume?.rightFov !== 180 || place.viewVolume?.bottomFov !== -90 || place.viewVolume?.topFov !== 90) throw Error("photo_projection_outside_profile");
-          const resource = sourceDocument.resources.find(item => item.path === place.icon?.href);
-          if (!resource || !["image/png", "image/jpeg"].includes(resource.mediaType)) throw Error("photo_embedded_image_required");
-          const bytes = Uint8Array.from(atob(resource.dataBase64), character => character.charCodeAt(0));
-          const scene = await panoramaFromImageFile(new File([bytes], resource.path, {type: resource.mediaType}),
-            {id: `photo-${crypto.randomUUID()}`, title: place.name, position: place.point.slice(0, 2),
-              initialPose: {heading: place.view?.heading ?? 0, pitch: 90 - (place.view?.tilt ?? 90), fov: 75},
-              rights: {attribution: credit.input.value, license: terms.input.value, privacyReviewed: privacy, exportAllowed: false}});
-          if (context.disposed || context.queryLocationScopeInvalid) return;
-          context.panoramaViewer?.dispose();
-          const viewer = PanoramaViewer({scene, available: () => !context.disposed && !context.queryLocationScopeInvalid,
-            onExit: () => {viewer.dispose();context.panoramaViewer = null;state.pendingPhotoPanorama = null;context.render();}});
-          context.panoramaViewer = viewer;context.mapColumn.append(viewer.element);
-        } catch (error) {setStatus(context, `PhotoOverlay remains retained; immersive viewing is unavailable (${error.code ?? error.message}).`);}
-      }), actionButton("Cancel PhotoOverlay review", () => {state.pendingPhotoPanorama = null;context.render();}));panel.append(review);
-  }
-  const add = document.createElement("details");add.append(textElement("summary", "Import private panorama"));
-  const title = textInput("Panorama title", ""), attribution = textInput("Panorama attribution", ""), license = textInput("Panorama license or permission", "");
-  const center = state.map?.getCenter?.();
-  const longitude = textInput("Panorama longitude", String(center?.lng ?? 0)), latitude = textInput("Panorama latitude", String(center?.lat ?? 0));
-  let reviewed = false, exportAllowed = false;
-  const file = document.createElement("input");file.type = "file";file.accept = "image/png,image/jpeg";file.setAttribute("aria-label", "Equirectangular panorama image");
-  file.disabled = !canOrganizeProject(context);
-  file.addEventListener("change", async () => {
-    const image = file.files?.[0];if (!image || context.disposed || context.queryLocationScopeInvalid || !canOrganizeProject(context)) return;
-    try {
-      const scene = await panoramaFromImageFile(image, {id: `panorama-${crypto.randomUUID()}`, title: title.input.value,
-        position: [Number(longitude.input.value), Number(latitude.input.value)], rights: {attribution: attribution.input.value, license: license.input.value, privacyReviewed: reviewed, exportAllowed}});
-      if (context.disposed || context.queryLocationScopeInvalid || !file.isConnected || !canOrganizeProject(context)) return;
-      state.panoramaCatalog = normalizePanoramaCatalog({...state.panoramaCatalog, scenes: [...scenes, scene]});state.panoramaSelectedId = scene.id;
-      saveLocalDraft(context);setStatus(context, "Private panorama retained. Choose Enter panorama to view it; Save the Project to keep it.");context.render();
-    } catch (error) {setStatus(context, `Panorama was not imported (${error.code ?? "invalid_image"}). Existing content is retained.`);file.value = "";}
-  });
-  add.append(title.wrapper, attribution.wrapper, license.wrapper, longitude.wrapper, latitude.wrapper,
-    checkField("I reviewed faces, identifying details, location and permission to retain this image", false, value => {reviewed = value;}),
-    checkField("The image may be included in exported tours and movies", false, value => {exportAllowed = value;}),
-    textElement("small", "PNG/JPEG, exact 2:1 equirectangular image, at most 4096×2048 pixels and 1 MiB; local catalog total at most 4 MiB. Account Project Save is limited to 256 KiB including media; larger sources stay local and can be preserved in portable files. Embedded source bytes retain their hash and privacy/rights review."), file);
-  panel.append(add);return panel;
-}
-
-function syncPanoramaViewer(context) {
-  const {state} = context;
-  if (!state.panoramaView || context.disposed || context.queryLocationScopeInvalid) {context.panoramaViewer?.dispose();context.panoramaViewer = null;return;}
-  const scene = state.panoramaCatalog.scenes.find(scene => scene.id === state.panoramaView.sceneId);
-  if (!scene) {context.panoramaViewer?.dispose();context.panoramaViewer = null;state.panoramaView = null;setStatus(context, "Panoramic coverage is missing. The map is retained.");return;}
-  if (context.panoramaViewer?.sceneId === scene.id) return;
-  context.panoramaViewer?.dispose();context.mapControllerControls?.stop();
-  const viewer = PanoramaViewer({scene, pose: state.panoramaView, available: () => !context.disposed && !context.queryLocationScopeInvalid,
-    onChange: pose => {state.panoramaView = {sceneId: scene.id, ...pose};},
-    onMove: (sceneId, heading) => {state.panoramaView = {sceneId, heading, pitch: 0, fov: 75};syncPanoramaViewer(context);},
-    onExit: () => {viewer.dispose();context.panoramaViewer = null;state.panoramaView = null;saveLocalDraft(context);context.render();state.map?.getCanvas?.().focus();}});
-  viewer.sceneId = scene.id;context.panoramaViewer = viewer;context.mapColumn.append(viewer.element);
-}
-
 function changeHistoricalImagerySource(context, sourceId) {
-  context.state.acquisitionAvailability = null;
   context.state.historyViewerSource = sourceId;
   if (sourceId === WAYBACK_SOURCE_ID) {
     stopHistoricalPlayback(context.state);
@@ -14487,6 +14355,9 @@ function appendPathMeasurementSummary(section, measurement) {
     "Elevation accuracy": profile.status === "unavailable"
       ? "No samples"
       : "Provider accuracy not declared",
+    "Measurement uncertainty": profile.status === "unavailable"
+      ? "Not estimated; coordinate accuracy is unknown."
+      : "Not estimated; coordinate and terrain-source accuracy are unknown.",
     "Model": `${measurement.measurementModel} · ${measurement.spatialBodyId}`,
     "Terrain source": profile.source
       ? `${profile.source.provider} · ${profile.source.queryMode}`
@@ -14524,6 +14395,7 @@ function appendAreaMeasurementSummary(section, measurement) {
       };
   section.append(compactKeyValues({
     ...facts,
+    "Measurement uncertainty": "Not estimated; coordinate accuracy is unknown.",
     "Model": `${measurement.measurementModel} · ${measurement.spatialBodyId}`
   }));
 }
@@ -14575,7 +14447,6 @@ function rememberBrowserLayer(context, value) {
 function browserLayerCatalogPanel(context) {
   if (context.browserCatalogPanel) return context.browserCatalogPanel;
   const panel = panelShell();
-  if (context.landingMode && !context.demoSurface) panel.append(navLink("Open account Catalog", directoryHref({view: "data"})));
   panel.append(textElement("h3", "Layer catalog"), textElement("p", "Choose a Layer, review its source metadata, then add it to this Project. Demo records stay in your browser."));
   if (context.browserCatalogNotice) panel.append(textElement("p", context.browserCatalogNotice));
   const search = document.createElement("input"); search.type = "search"; search.placeholder = "Search Layers"; search.setAttribute("aria-label", "Search Layers");
@@ -14583,14 +14454,13 @@ function browserLayerCatalogPanel(context) {
   const summary = textElement("p", ""); summary.setAttribute("role", "status");
   const clear = actionButton("Clear search", () => {search.value = ""; context.state.browserCatalogSearch = ""; render();});
   const list = document.createElement("div"); list.className = "browser-layer-catalog";
-  const entries = [...context.browserCatalog.filter(entry => !entry.legacyOnly), ...[...context.browserRegistrations].map(([id, value]) => ({id, title: value.layer.title, load: async () => value}))];
+  const entries = [...context.browserCatalog, ...[...context.browserRegistrations].map(([id, value]) => ({id, title: value.layer.title, load: async () => value}))];
   const pending = new Set();
   panel.dispose = () => {for (const cancel of [...pending]) cancel();};
   const render = () => {
     panel.dispose();
     list.replaceChildren();
-    const preferences = offeringPreferences();
-    const matches = entries.filter(entry => preferences.includes(entry) && entry.title.toLowerCase().includes(search.value.trim().toLowerCase()));
+    const matches = entries.filter(entry => entry.title.toLowerCase().includes(search.value.trim().toLowerCase()));
     summary.textContent = `${matches.length} of ${entries.length} Layers · review a source to add it to this map.`;
     clear.hidden = !search.value;
     for (const entry of matches) {
@@ -14627,10 +14497,7 @@ function browserLayerCatalogPanel(context) {
               context.addLayer(reviewed, data);
               if (context.browserRegistrations.has(entry.id)) rememberBrowserLayer(context, {...candidate, layer: reviewed, geojson: data});
             }
-            let fitted;
-            const preview=reviewed.metadata?.curated?.previewView;
-            if(context.workspaceMode==='openlayers-canvas'&&preview){context.compatibility.navigate({action:'view',...preview});fitted=true;}
-            else fitted = fitLayer(context.state.map, reviewed, context.dataByLayerId);
+            const fitted = fitLayer(context.state.map, reviewed, context.dataByLayerId);
             const displayIssue = context.state.rendererLayerIssues?.has(reviewed.layerId)
               || context.state.mapInitializationFailed || !fitted;
             setStatus(context, `Added ${reviewed.title} from the catalog. Metadata remains with the Layer in this browser draft.${displayIssue ? " Its map preview is unavailable; the Layer was added. Retry the map to display it." : ""}`);
@@ -15158,21 +15025,6 @@ function helpPanel(context) {
 
 function assistantPanel(context) {
   context.assistantPanel ??= AssistantPanel({
-    hosted: context.assistantAccess ? {
-      api: context.assistantAccess.api,
-      contextIdentity: () => JSON.stringify([context.draftScopeId, context.workspace?.workspaceId,
-        context.project?.mapId ?? context.project?.id, context.serverMapVersion,
-        context.queryLocationScopeInvalid]),
-      scope: () => ({accessContainerId: context.workspace.workspaceId ?? context.workspace.id,
-        compositionId: context.project?.mapId ?? context.project?.id,
-        version: context.serverMapVersion ?? context.savedProjectOrigin?.version ?? context.project?.version,
-        dirty: Boolean(context.state.mapAuthoring || context.state.authoringCoordinateDraft)
-          || accountSaveSignature(currentProjectDefinition(context)) !== (context.accountSaveBaseline
-            ?? (context.savedProjectOrigin?.definition ? accountSaveSignature(context.savedProjectOrigin.definition) : null)),
-        sources: context.layers.filter(layer => layer.datasetId && layer.datasetId !== "kml-places")
-          .map(layer => ({id: layer.datasetId, title: layer.title}))}),
-      onApplied: context.assistantAccess.onApplied
-    } : null,
     contextIdentity: () => {
       const layer = activeLayer(context);
       return JSON.stringify([context.draftScopeId, context.workspace?.workspaceId,
@@ -16022,9 +15874,9 @@ function bindLayerInteraction(state, map, layer, mapLayerId, datasets) {
   });
 }
 
-export function addMapLayer(state, layer, geojson, datasets) {
+export function addMapLayer(state, layer, geojson, datasets, options) {
   const map = state.map;
-  if (!map || isMapLayerHandleInstalled(map, state.layerHandles.get(layer.layerId))) return;
+  if (!map || isMapLayerHandleInstalled(map, state.layerHandles.get(layer.layerId), options)) return;
   // setStyle can discard sources/layers while a cached handle still exists.
   // Retire its listeners, images and overlays before reusing the loaded data.
   if (state.layerHandles.has(layer.layerId)) removeMapLayer(state, layer.layerId);
@@ -16050,7 +15902,7 @@ export function addMapLayer(state, layer, geojson, datasets) {
         onStatus: message => map.fire("cogstatus", {message: `${layer.title}: ${message}`}),
         onReady: () => map.fire("coglayerready")});
       state.layerHandles.set(layer.layerId, {sourceId: sourceId(layer), layerIds: [id], paintLayerIds: [id], cog: session});
-      if (layer.visible) void session.refresh(initialCogView(source).bounds).catch(() => {});
+      if (layer.visible) void session.refresh().catch(() => {});
     } catch (error) {state.rendererLayerIssues ??= new Map(); state.rendererLayerIssues.set(layer.layerId, error.message);}
     return;
   }
@@ -16445,9 +16297,9 @@ async function refreshCogWindow(context, layer, display = cogDisplayOptions(laye
 
 function addKmlImageOverlays(state, layer, geojson) {
   const map = state.map;
-  const document = layer.kmlDocument ?? (layer.layerId === "kml-places" ? state.kmlPlaces : null);
-  const resources = new Map((document?.resources ?? []).map((resource) => [resource.path, resource]));
-  const overlays = collectKmlOverlays(document);
+  const kmlDocument = layer.kmlDocument ?? (layer.layerId === "kml-places" ? state.kmlPlaces : null);
+  const resources = new Map((kmlDocument?.resources ?? []).map((resource) => [resource.path, resource]));
+  const overlays = collectKmlOverlays(kmlDocument);
   const layerIds = [];
   const sourceIds = [];
   const elements = [];
@@ -17251,13 +17103,9 @@ function fitVisibleLayers(map, layers, dataByLayerId) {
 }
 
 function fitLayer(map, layer, dataByLayerId) {
-  if (!layer || !map) return false;
-  const view=layer.metadata?.curated?.previewView;
-  if(view?.center?.length===2&&view.center.every(Number.isFinite)&&Math.abs(view.center[0])<=180&&Math.abs(view.center[1])<=85&&Number.isFinite(view.zoom)&&view.zoom>=0&&view.zoom<=20){
-    try{map.jumpTo({center:view.center,zoom:view.zoom});return true;}catch{return false;}
-  }
-  const bounds = geojsonBounds(dataByLayerId.get(layer.layerId)) ?? (Array.isArray(layer.bbox)&&layer.bbox.length===4 ? [[layer.bbox[0],layer.bbox[1]],[layer.bbox[2],layer.bbox[3]]] : null);
-  if (!bounds) return false;
+  if (!layer) return false;
+  const bounds = geojsonBounds(dataByLayerId.get(layer.layerId));
+  if (!map || !bounds) return false;
   try { map.fitBounds(bounds, {padding: 64, maxZoom: 14, duration: 350}); return true; }
   catch { return false; }
 }
@@ -17452,6 +17300,7 @@ function addProcessingOutputLayer(context, sourceLayer, toolId, geojson, explici
     layerId: `scratch_processing_${Date.now()}_${context.state.processingRunSequence}`,
     datasetId: null,
     title,
+    ...(toolId === "viewshed" ? {transientAnalysis: "grid-viewshed"} : {}),
     ...(raster?.source.attribution ? {attribution: raster.source.attribution} : {}),
     ...(source ? {attribution: source.attribution, metadata: {source: {
       format: "geoparquet", url: source.partitionUrl, license: source.license,
@@ -17693,9 +17542,7 @@ function togglePlugin(context, id) {
     state.pluginState.add(id);
     state.activePanel = "assistant";
     state.rightOpen = true;
-    setStatus(context, context.assistantAccess
-      ? "AI assistant opened. Review proposed changes before applying them."
-      : "Assistant ready. Open the assistant connection to draft guidance.");
+    setStatus(context, "Assistant ready. Choose a local model to draft guidance.");
     return;
   }
   if (state.pluginState.has(id)) state.pluginState.delete(id);
@@ -18699,6 +18546,11 @@ function applyLocalDraft({
       state.historicalAvailability = state.acquisitionAvailability.dates;state.historicalAvailabilityStatus = "saved-spatial-acquisitions";
       state.historicalAvailabilityMessage = `Recorded acquisition footprints at ${state.acquisitionAvailability.position.join(", ")}, observed ${state.acquisitionAvailability.observedAt}. Pixel coverage is not guaranteed.`;
     }
+    state.historicalComparisonDateDraft = null;
+    state.historicalAvailability = reviewedHistoricalDates(state.historicalImagery.sourceId);
+    state.historicalAvailabilityStatus = "reviewed-capability-receipt";
+    state.historicalAvailabilityMessage = "Showing the last reviewed provider time-domain dates. Visible pixels can still contain gaps or clouds.";
+    Object.assign(state, projectNarrativeState({...project, ...draft}));
     state.cameraTour = cameraTourForProject(draft);
     state.cameraTourSelectedId = state.cameraTour?.keyframes?.[0]?.id ?? null;
     state.cameraTourElapsedMilliseconds = 0;
@@ -18841,7 +18693,7 @@ function browserLocalStorage() {
 
 function createLocalDraft(context) {
   const {workspace, layers, state} = context;
-  const persistentLayers = layers.filter((layer) => !isTemporaryLayer(layer));
+  const persistentLayers = layers.filter((layer) => !isTemporaryLayer(layer) && layer.transientAnalysis !== "grid-viewshed");
   for (const layer of persistentLayers) {
     if (Object.hasOwn(layer.labels ?? {}, "fontRef")) validateMapFontRef(layer.labels.fontRef);
     validateManagedDisplayReference(layer);
@@ -18865,7 +18717,7 @@ function createLocalDraft(context) {
     styleBindingsRecorded: true,
     workspaceId: workspace.workspaceId,
     tenantId: workspace.tenantId,
-    ...(context.publicDemo && (!context.landingMode || context.demoSurface) && !context.localProjectRecord ? {demoDate: demoDateKey()} : {}),
+    ...(context.publicDemo && !context.landingMode && !context.localProjectRecord ? {demoDate: demoDateKey()} : {}),
     colorMode: state.colorMode,
     spatialBody: structuredClone(state.spatialBody),
     projection: state.globe ? "globe" : "mercator",
@@ -18889,6 +18741,9 @@ function createLocalDraft(context) {
     activeProcessingModelId: state.activeProcessingModelId ?? null,
     models: structuredClone(state.processingModels ?? []),
     processingHistory: structuredClone(state.processingHistory ?? []),
+    ...(state.storymap !== undefined ? {storymap: structuredClone(state.storymap)} : {}),
+    ...(state.widgets !== undefined ? {widgets: structuredClone(state.widgets)} : {}),
+    ...(state.dashboardColumns !== undefined ? {dashboardColumns: state.dashboardColumns} : {}),
     measurements: structuredClone(state.measurements ?? []),
     layers: persistentLayers.map((layer) => ({
       layerId: layer.layerId,
@@ -19060,7 +18915,7 @@ function restoreDemoLayer(value) {
 
 export function currentProjectDefinition(context) {
   const {layers, state} = context;
-  const persistentLayers = layers.filter((layer) => !isTemporaryLayer(layer));
+  const persistentLayers = layers.filter((layer) => !isTemporaryLayer(layer) && layer.transientAnalysis !== "grid-viewshed");
   for (const layer of persistentLayers) {
     if (Object.hasOwn(layer.labels ?? {}, "fontRef")) validateMapFontRef(layer.labels.fontRef);
     validateManagedDisplayReference(layer);
@@ -19082,6 +18937,9 @@ export function currentProjectDefinition(context) {
     activeProcessingModelId: state.activeProcessingModelId ?? null,
     models: structuredClone(state.processingModels ?? []),
     processingHistory: structuredClone(state.processingHistory ?? []),
+    ...(state.storymap !== undefined ? {storymap: structuredClone(state.storymap)} : {}),
+    ...(state.widgets !== undefined ? {widgets: structuredClone(state.widgets)} : {}),
+    ...(state.dashboardColumns !== undefined ? {dashboardColumns: state.dashboardColumns} : {}),
     measurements: structuredClone(state.measurements ?? []),
     spatialBody: structuredClone(state.spatialBody ?? spatialBodyDefinition()),
     projection: state.globe ? "globe" : "mercator",
@@ -20346,7 +20204,7 @@ function renderModalLayer(layer, context) {
     context.render();
     const fallback = context.shell.querySelector(isMobileWorkbenchViewport()
       ? '.gis-mobile-command[data-primary-command="more"]'
-      : ".gis-save-menu > .gis-menu-button");
+      : ".gis-save-as-command");
     const returnTarget = previousFocus instanceof HTMLElement && previousFocus.isConnected
       ? previousFocus
       : fallback;
@@ -22014,4 +21872,222 @@ async function loadBoundLayerStyle(context, layer) {
     setStatus(context, state.layerStyleErrors.get(layer.layerId));
   }
   context.render();
+}
+
+
+function workbenchTourRuntime(context) {
+  context.tourSceneRuntime ??= createWorkbenchTourSceneRuntime(context, {
+    applyHistory: async (value, {signal} = {}) => {
+      const next = historicalImageryForSave(value);
+      if (JSON.stringify(next) === JSON.stringify(context.state.historicalImagery)) return;
+      context.state.historicalImagery = next;
+      const target = next.compareShowing === "comparison" ? "comparison" : "primary";
+      const selection = target === "comparison" ? next.comparison : next.selection;
+      const source = historicalImagerySource(next.sourceId);
+      const basemapId = next.enabled && historicalImageryBasemap({sourceId: source.sourceId,
+        sourceRevision: source.sourceRevision, selection}).basemapId;
+      if (next.enabled && activeBasemap(context)?.basemapId !== basemapId) {
+        if (!displayHistoricalImagerySelection(context, selection, target, {preserveCamera: false})) throw Error("tour_history_unavailable");
+      } else {syncSunlightGuide(context.state);context.render();}
+      await waitForTourComposition(context, signal);
+    },
+    applySunlight: value => {context.state.historicalImagery.sunlight = structuredClone(value);syncSunlightGuide(context.state);syncLandscapeLighting(context);},
+    applyPanorama: view => {
+      context.state.panoramaView = view;syncPanoramaViewer(context);
+      if (view && context.panoramaViewer) context.panoramaViewer.setPose(view);
+    }, onStatus: message => setStatus(context, message)
+  });return context.tourSceneRuntime;
+}
+
+
+async function applyTourSceneAndCamera(context, frame, {playing = false, signal} = {}) {
+  if (!frame.scene) return applyCameraTourFrame(context, frame);
+  try {
+    if (frame.layerVisibility) validateCameraTourLayers(context, frame.layerVisibility);
+    await workbenchTourRuntime(context).apply(frame, {playing, signal});
+    signal?.throwIfAborted();
+    if (context.disposed || context.queryLocationScopeInvalid) return false;
+    return applyCameraTourFrame(context, frame);
+  } catch (error) {
+    if (signal?.aborted || context.disposed) return false;
+    stopCameraTourPlayback(context, {reset: false, render: false, announce: false});
+    setStatus(context, `Tour stopped before the requested view could be applied (${error.code ?? error.message}).`);context.render();return false;
+  }
+}
+
+
+async function refreshHistoricalAcquisitions(context) {
+  const {state} = context, sourceId = state.historicalImagery.sourceId;
+  if (context.disposed || context.queryLocationScopeInvalid || state.historicalAvailabilityBusy || !state.map || !ACQUISITION_SOURCES[sourceId]) return;
+  const center = state.map.getCenter(), position = [((center.lng + 180) % 360 + 360) % 360 - 180, center.lat];
+  const dates = reviewedHistoricalDates(sourceId), controller = new AbortController();
+  state.historicalAvailabilityAbortController?.abort();state.historicalAvailabilityAbortController = controller;
+  state.historicalAvailabilityBusy = true;state.historicalAvailabilityMessage = "Checking acquisition footprints at the captured map center…";context.render();
+  try {
+    const result = await fetchAcquisitionAvailability(sourceId, {position,
+      startDate: state.historicalAcquisitionStart ?? dates[0], endDate: state.historicalAcquisitionEnd ?? dates.at(-1), signal: controller.signal});
+    if (context.disposed || context.queryLocationScopeInvalid || state.historicalAvailabilityAbortController !== controller || state.historicalImagery.sourceId !== sourceId) return;
+    state.acquisitionAvailability = result;state.historicalAvailability = result.dates;state.historicalAvailabilityStatus = "spatial-acquisition-metadata";
+    state.historicalAvailabilityMessage = `${result.dates.length} acquisition dates with metadata footprints at ${position[1].toFixed(5)}, ${position[0].toFixed(5)}. ${result.complete ? "Reported search page complete." : "Bounded result page is incomplete; absence is not evidence of no coverage."} ${result.unknownFootprints} returned records lack an accepted footprint. Camera movements do not change this captured point.`;
+    saveLocalDraft(context);setStatus(context, "Acquisition dates checked at the captured map center.");
+  } catch (error) {
+    if (controller.signal.aborted || context.disposed) return;
+    state.historicalAvailabilityMessage = `Acquisition check unavailable (${error.code ?? "provider_unavailable"}). Previous dates and their stated coverage scope remain.`;
+    setStatus(context, "Acquisition metadata could not be checked; no coverage was inferred.");
+  } finally {if (state.historicalAvailabilityAbortController === controller) {state.historicalAvailabilityBusy = false;state.historicalAvailabilityAbortController = null;if (!context.disposed) context.render();}}
+}
+
+
+function stopSunlightAnimation(context) {
+  if (context.state.solarLightingTimer) clearInterval(context.state.solarLightingTimer);
+  context.state.solarLightingTimer = null;
+}
+
+
+function syncLandscapeLighting(context) {
+  const {state} = context;
+  if (!state.historicalImagery.sunlight.landscapeLighting || context.rendererAdapter.id !== "maplibre") {context.solarLightingSession?.stop();return false;}
+  if (!state.map?.isStyleLoaded?.()) return false;
+  try {
+    if (!state.terrainEnabled || state.terrainFallback) throw Error("sunlight_terrain_required");
+    context.solarLightingSession ??= createSolarLightingSession(() => state.map);
+    state.landscapeLightingResult = context.solarLightingSession.apply(state.historicalImagery.sunlight.dateTime);return true;
+  } catch (error) {
+    context.solarLightingSession?.stop();stopSunlightAnimation(context);state.historicalImagery.sunlight.landscapeLighting = false;
+    state.landscapeLightingResult = null;setStatus(context, error.message === "sunlight_terrain_required" ? "Enable terrain in Map controls before lighting the landscape." : "Landscape lighting is unavailable at this view or time.");return false;
+  }
+}
+
+
+function panoramaPanel(context) {
+  const {state} = context;
+  const panel = editorSection("Panoramic imagery", "Open reviewed equirectangular PNG/JPEG images stored privately in this Project. No street-imagery provider, remote image request or location tracking is enabled.");
+  panel.classList.add("gis-panorama-panel");
+  if (state.panoramaError) {panel.append(textElement("p", `Saved panorama content is invalid (${state.panoramaError}) and retained. Export the Project before repairing that source.`));return panel;}
+  const scenes = state.panoramaCatalog.scenes;
+  state.panoramaSelectedId ??= scenes[0]?.id;
+  if (scenes.length) {
+    panel.append(selectField("Panorama scene", state.panoramaSelectedId, scenes.map(scene => [scene.id, scene.title]), value => {state.panoramaSelectedId = value;context.render();}));
+    const selected = scenes.find(scene => scene.id === state.panoramaSelectedId) ?? scenes[0];
+    panel.append(compactKeyValues({"Attribution": selected.rights.attribution, "License": selected.rights.license,
+      "Captured position": `${selected.position[1]}, ${selected.position[0]}`, "Asset SHA256": selected.asset.sha256,
+      "Privacy": "Reviewed by importer", "Export": selected.rights.exportAllowed ? "Permitted by importer" : "Disabled"}),
+    actionButton("Enter panorama", () => {state.panoramaView = {sceneId: selected.id, ...selected.initialPose};syncPanoramaViewer(context);saveLocalDraft(context);}));
+    const photo = actionButton("Create KML PhotoOverlay from panorama", () => {
+      if (!canOrganizeProject(context) || context.disposed || context.queryLocationScopeInvalid) return;
+      if (!selected.rights.exportAllowed) {setStatus(context, "Review and permit panorama export before creating a portable PhotoOverlay.");return;}
+      try {
+        const document = structuredClone(state.kmlPlaces ?? createPlacesDocument());
+        const path = `panoramas/${selected.id}.${selected.asset.mediaType === "image/png" ? "png" : "jpg"}`;
+        const dataBase64 = selected.asset.dataUrl.split(",")[1];
+        if (!document.resources.some(resource => resource.path === path)) document.resources.push({path, mediaType: selected.asset.mediaType,
+          byteLength: atob(dataBase64).length, dataBase64});
+        const next = addKmlPlace(document, document.id, {kind: "photo-overlay", name: selected.title,
+          description: `${selected.rights.attribution} · ${selected.rights.license} · reviewed private source SHA256 ${selected.asset.sha256}`,
+          icon: {href: path}, point: [...selected.position, 1.7], altitudeMode: "relativeToGround", shape: "sphere", rotation: 0,
+          viewVolume: {leftFov: -180, rightFov: 180, bottomFov: -90, topFov: 90, near: 1},
+          imagePyramid: {tileSize: 256, maxWidth: selected.asset.width, maxHeight: selected.asset.height, gridOrigin: "lowerLeft"},
+          view: {type: "Camera", longitude: selected.position[0], latitude: selected.position[1], altitude: 1.7,
+            heading: selected.initialPose.heading, tilt: 90 - selected.initialPose.pitch, roll: 0, altitudeMode: "relativeToGround"}});
+        state.selectedKmlPlaceId = findNewestKmlPlace(document, next)?.id ?? null;
+        applyKmlPlacesDocument(context, next, "Created a portable spherical PhotoOverlay with its original image. Save the Project to retain it.");saveLocalDraft(context);
+      } catch (error) {setStatus(context, `PhotoOverlay was not created (${error.code ?? "resource_limit"}). The original panorama is retained.`);}
+    });photo.disabled = !canOrganizeProject(context) || !selected.rights.exportAllowed;panel.append(photo);
+    if (scenes.length > 1) {
+      const destination = selectField("Linked panorama", scenes.find(scene => scene.id !== selected.id)?.id,
+        scenes.filter(scene => scene.id !== selected.id).map(scene => [scene.id, scene.title]), () => {});
+      const linkButton = actionButton("Add panorama movement link", () => {
+        if (!canOrganizeProject(context) || context.disposed || context.queryLocationScopeInvalid) return;
+        const target = destination.querySelector("select").value;
+        if (!selected.links.some(link => link.sceneId === target)) selected.links.push({sceneId: target, heading: 0});
+        try {state.panoramaCatalog = normalizePanoramaCatalog(state.panoramaCatalog);saveLocalDraft(context);context.render();}
+        catch (error) {selected.links = selected.links.filter(link => link.sceneId !== target);setStatus(context, `Panorama link not added (${error.code}).`);}
+      });linkButton.disabled = !canOrganizeProject(context);panel.append(destination, linkButton);
+    }
+  } else panel.append(textElement("p", "No panoramic coverage is registered. Import a reviewed image; missing coverage never redirects to another location."));
+  if (state.pendingPhotoPanorama) {
+    const {place, document: sourceDocument} = state.pendingPhotoPanorama;
+    const review = editorSection(`Review PhotoOverlay: ${place.name}`, "Only a complete, unrotated equirectangular sphere with an embedded PNG/JPEG is admitted to this viewer. Other KML content remains preserved and disclosed.");
+    const credit = textInput("PhotoOverlay attribution", ""), terms = textInput("PhotoOverlay license or permission", "");let privacy = false;
+    review.append(credit.wrapper, terms.wrapper, checkField("I reviewed this PhotoOverlay image and its identifying details", false, value => {privacy = value;}),
+      actionButton("Open reviewed PhotoOverlay", async () => {
+        if (context.disposed || context.queryLocationScopeInvalid) return;
+        try {
+          if (place.shape !== "sphere" || (place.rotation ?? 0) !== 0 || place.viewVolume?.leftFov !== -180
+            || place.viewVolume?.rightFov !== 180 || place.viewVolume?.bottomFov !== -90 || place.viewVolume?.topFov !== 90) throw Error("photo_projection_outside_profile");
+          const resource = sourceDocument.resources.find(item => item.path === place.icon?.href);
+          if (!resource || !["image/png", "image/jpeg"].includes(resource.mediaType)) throw Error("photo_embedded_image_required");
+          const bytes = Uint8Array.from(atob(resource.dataBase64), character => character.charCodeAt(0));
+          const scene = await panoramaFromImageFile(new File([bytes], resource.path, {type: resource.mediaType}),
+            {id: `photo-${crypto.randomUUID()}`, title: place.name, position: place.point.slice(0, 2),
+              initialPose: {heading: place.view?.heading ?? 0, pitch: 90 - (place.view?.tilt ?? 90), fov: 75},
+              rights: {attribution: credit.input.value, license: terms.input.value, privacyReviewed: privacy, exportAllowed: false}});
+          if (context.disposed || context.queryLocationScopeInvalid) return;
+          context.panoramaViewer?.dispose();
+          const viewer = PanoramaViewer({scene, available: () => !context.disposed && !context.queryLocationScopeInvalid,
+            onExit: () => {viewer.dispose();context.panoramaViewer = null;state.pendingPhotoPanorama = null;context.render();}});
+          context.panoramaViewer = viewer;context.mapColumn.append(viewer.element);
+        } catch (error) {setStatus(context, `PhotoOverlay remains retained; immersive viewing is unavailable (${error.code ?? error.message}).`);}
+      }), actionButton("Cancel PhotoOverlay review", () => {state.pendingPhotoPanorama = null;context.render();}));panel.append(review);
+  }
+  const add = document.createElement("details");add.append(textElement("summary", "Import private panorama"));
+  const title = textInput("Panorama title", ""), attribution = textInput("Panorama attribution", ""), license = textInput("Panorama license or permission", "");
+  const center = state.map?.getCenter?.();
+  const longitude = textInput("Panorama longitude", String(center?.lng ?? 0)), latitude = textInput("Panorama latitude", String(center?.lat ?? 0));
+  let reviewed = false, exportAllowed = false;
+  const file = document.createElement("input");file.type = "file";file.accept = "image/png,image/jpeg";file.setAttribute("aria-label", "Equirectangular panorama image");
+  file.disabled = !canOrganizeProject(context);
+  file.addEventListener("change", async () => {
+    const image = file.files?.[0];if (!image || context.disposed || context.queryLocationScopeInvalid || !canOrganizeProject(context)) return;
+    try {
+      const scene = await panoramaFromImageFile(image, {id: `panorama-${crypto.randomUUID()}`, title: title.input.value,
+        position: [Number(longitude.input.value), Number(latitude.input.value)], rights: {attribution: attribution.input.value, license: license.input.value, privacyReviewed: reviewed, exportAllowed}});
+      if (context.disposed || context.queryLocationScopeInvalid || !file.isConnected || !canOrganizeProject(context)) return;
+      state.panoramaCatalog = normalizePanoramaCatalog({...state.panoramaCatalog, scenes: [...scenes, scene]});state.panoramaSelectedId = scene.id;
+      saveLocalDraft(context);setStatus(context, "Private panorama retained. Choose Enter panorama to view it; Save the Project to keep it.");context.render();
+    } catch (error) {setStatus(context, `Panorama was not imported (${error.code ?? "invalid_image"}). Existing content is retained.`);file.value = "";}
+  });
+  add.append(title.wrapper, attribution.wrapper, license.wrapper, longitude.wrapper, latitude.wrapper,
+    checkField("I reviewed faces, identifying details, location and permission to retain this image", false, value => {reviewed = value;}),
+    checkField("The image may be included in exported tours and movies", false, value => {exportAllowed = value;}),
+    textElement("small", "PNG/JPEG, exact 2:1 equirectangular image, at most 4096×2048 pixels and 1 MiB; local catalog total at most 4 MiB. Account Project Save is limited to 256 KiB including media; larger sources stay local and can be preserved in portable files. Embedded source bytes retain their hash and privacy/rights review."), file);
+  panel.append(add);return panel;
+}
+
+
+function syncPanoramaViewer(context) {
+  const {state} = context;
+  if (!state.panoramaView || context.disposed || context.queryLocationScopeInvalid) {context.panoramaViewer?.dispose();context.panoramaViewer = null;return;}
+  const scene = state.panoramaCatalog.scenes.find(scene => scene.id === state.panoramaView.sceneId);
+  if (!scene) {context.panoramaViewer?.dispose();context.panoramaViewer = null;state.panoramaView = null;setStatus(context, "Panoramic coverage is missing. The map is retained.");return;}
+  if (context.panoramaViewer?.sceneId === scene.id) return;
+  context.panoramaViewer?.dispose();context.mapControllerControls?.stop();
+  const viewer = PanoramaViewer({scene, pose: state.panoramaView, available: () => !context.disposed && !context.queryLocationScopeInvalid,
+    onChange: pose => {state.panoramaView = {sceneId: scene.id, ...pose};},
+    onMove: (sceneId, heading) => {state.panoramaView = {sceneId, heading, pitch: 0, fov: 75};syncPanoramaViewer(context);},
+    onExit: () => {viewer.dispose();context.panoramaViewer = null;state.panoramaView = null;saveLocalDraft(context);context.render();state.map?.getCanvas?.().focus();}});
+  viewer.sceneId = scene.id;context.panoramaViewer = viewer;context.mapColumn.append(viewer.element);
+}
+
+
+function waitForTourComposition(context, signal) {
+  signal?.throwIfAborted();
+  if (!context.state.basemapRuntimeSwitchPending) return Promise.resolve();
+  const map = context.state.map, revision = context.state.basemapSwitchRevision;
+  return new Promise((resolve, reject) => {
+    let timer, deadline, finished = false;
+    const finish = error => {
+      if (finished) return;finished = true;clearTimeout(timer);clearTimeout(deadline);
+      signal?.removeEventListener("abort", aborted);if (error) reject(error);else resolve();
+    };
+    const aborted = () => finish(signal.reason ?? Error("tour_scene_cancelled"));
+    const check = () => {
+      if (context.disposed || context.queryLocationScopeInvalid || context.state.map !== map
+        || context.state.basemapSwitchRevision !== revision) return finish(Error("tour_history_scope_changed"));
+      if (!context.state.basemapRuntimeSwitchPending) return finish();
+      timer = setTimeout(check, 16);
+    };
+    deadline = setTimeout(() => finish(Error("tour_history_readiness_timeout")), BASEMAP_ACTIVATION_LIMITS.timeoutMilliseconds);
+    signal?.addEventListener("abort", aborted, {once: true});check();
+  });
 }

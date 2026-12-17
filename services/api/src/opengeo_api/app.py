@@ -1,3 +1,8 @@
+from opengeo_api.assistant_repository import AssistantRepository
+from opengeo_api.assistant_routes import router as assistant_router
+from opengeo_api.assistant_runtime import AssistantDispatcher
+from opengeo_api.assistant_service import AssistantService
+from opengeo_api.public_spatial_management_routes import router as public_spatial_management_router
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -14,10 +19,6 @@ from opengeo_api.analysis_routes import router as analysis_router
 from opengeo_api.archive_upload_routes import router as archive_upload_router
 from opengeo_api.artifact_release_routes import router as artifact_release_router
 from opengeo_api.artifact_share_routes import router as artifact_share_router
-from opengeo_api.assistant_repository import AssistantRepository
-from opengeo_api.assistant_routes import router as assistant_router
-from opengeo_api.assistant_runtime import AssistantDispatcher
-from opengeo_api.assistant_service import AssistantService
 from opengeo_api.auth_routes import router as auth_router
 from opengeo_api.auth_tokens import (
     CognitoTokenVerifier,
@@ -191,8 +192,6 @@ from opengeo_api.public_catalog import (
     PublicCatalogRepository,
 )
 from opengeo_api.public_catalog_routes import router as public_catalog_router
-from opengeo_api.public_service_cors import PublicServiceCorsMiddleware
-from opengeo_api.public_spatial_management_routes import router as public_spatial_management_router
 from opengeo_api.rds_data import RdsDataApiClient
 from opengeo_api.readiness import DatabaseReadinessProbe, RdsDataApiReadinessProbe, ReadinessProbe
 from opengeo_api.record_routes import router as record_router
@@ -637,10 +636,6 @@ def create_app(
     )
 
     configure_http_boundary(app)
-    if runtime_settings.public_service_cors_origins:
-        app.add_middleware(
-            PublicServiceCorsMiddleware, origins=runtime_settings.public_service_cors_origins
-        )
     app.include_router(health_router)
     app.include_router(auth_router)
     app.include_router(account_request_router)

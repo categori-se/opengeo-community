@@ -171,108 +171,6 @@ def retained_localized_files(plan: Any, prefix: str, bucket: str) -> dict[str, d
     return retained
 
 
-def retained_original_files(plan: Any, prefix: str, bucket: str) -> dict[str, dict[str, Any]]:
-    """Large inherited assets require the prior SQL-selected release's sealed plan."""
-    if plan is None:
-        return {}
-    if (
-        not isinstance(plan, Mapping)
-        or plan.get("bucket") != bucket
-        or plan.get("targetPrefix") != prefix
-        or not isinstance(plan.get("files"), list)
-        or len(plan["files"]) > 2048
-    ):
-        raise PublicationConflict("publication_original_retained_plan_invalid")
-    retained = {}
-    for entry in plan["files"]:
-        if entry.get("kind") != "original-asset":
-            continue
-        path = _path(entry.get("path"))
-        try:
-            asset = original_asset_source(entry.get("source"), public_bucket=bucket)
-        except ValueError as error:
-            raise PublicationConflict("publication_original_retained_plan_invalid") from error
-        if path in retained or not path.endswith(asset["path"]):
-            raise PublicationConflict("publication_original_retained_plan_invalid")
-        retained[path] = dict(entry["source"])
-    return retained
-
-
-def _original_publication_pins(
-    request: Mapping[str, Any],
-    revision: Mapping[str, Any],
-    approval: Mapping[str, Any],
-    build_result: Mapping[str, Any],
-    source_id: UUID,
-    organization_id: UUID,
-    project_id: UUID,
-) -> list[dict[str, Any]]:
-    """Approve exact originals independently of the unchanged compiler input seal."""
-    invalid = "publication_original_authority_invalid"
-    manifest = approval.get("manifest")
-    if (
-        not isinstance(manifest, Mapping)
-        or set(manifest) != ORIGINAL_APPROVAL_KEYS
-        or manifest.get("schemaVersion") != ORIGINAL_APPROVAL_SCHEMA
-        or manifest.get("organizationId") != str(organization_id)
-        or manifest.get("projectId") != str(project_id)
-        or manifest.get("sourceProjectId") != str(source_id)
-        or manifest.get("sourceRevisionId") != revision.get("revisionId")
-        or revision.get("sourceProjectId") != str(source_id)
-        or request.get("sourceProjectId") != str(source_id)
-        or request.get("sourceRevisionId") != revision.get("revisionId")
-        or request.get("sourceManifestChecksumSha256") != _jsonb_checksum(revision)
-        or manifest.get("sourceManifestChecksumSha256") != _jsonb_checksum(revision)
-        or manifest.get("compilerImageDigest") != request.get("compilerImageDigest")
-        or manifest.get("outputProfile") != "default-32m"
-        or request.get("outputProfile", "default-32m") != "default-32m"
-        or manifest.get("artifactInputsChecksumSha256") is not None
-        or any(manifest.get(key) != [] for key in ("dataAttachments", "archiveRights", "artifacts"))
-        or any(revision.get(key, []) for key in ("dataAttachments", "referencedFiles"))
-        or not isinstance(manifest.get("originalAssets"), list)
-        or not 1 <= len(manifest["originalAssets"]) <= MAX_ORIGINAL_ASSETS
-        or approval.get("manifest_checksum_sha256") != _jsonb_checksum(manifest)
-        or approval.get("revoked", False)
-        or build_result.get("inputManifestChecksumSha256") != _jsonb_checksum(revision)
-        or build_result.get("requestChecksumSha256") != _jsonb_checksum(request)
-        or build_result.get("compilerImageDigest") != request.get("compilerImageDigest")
-    ):
-        raise PublicationConflict(invalid)
-    try:
-        if str(UUID(approval.get("id"))) != approval.get("id"):
-            raise ValueError(invalid)
-        assets = [original_asset_pin(pin) for pin in manifest["originalAssets"]]
-    except (TypeError, ValueError, AttributeError) as error:
-        raise PublicationConflict(invalid) from error
-    paths = [asset["path"].casefold() for asset in assets]
-    identities = [(asset["sessionId"], asset["ordinal"]) for asset in assets]
-    if (
-        len(set(paths)) != len(paths)
-        or len(set(identities)) != len(identities)
-        or paths != sorted(paths)
-        or sum(asset["sizeBytes"] for asset in assets) > MAX_ORIGINAL_ASSET_BYTES
-    ):
-        raise PublicationConflict(invalid)
-    if request.get("schemaVersion") == "opengeo.observable-build-request.1.0.0" and (
-        request.get("purpose") not in {"preview", "release_candidate"}
-        or request.get("frameworkVersion") != "1.13.4"
-        or request.get("networkPolicy") != "deny_all"
-        or "outputRepresentation" in request
-        or "artifactInputsChecksumSha256" in request
-        or request.get("distributionApprovalId") is not None
-        or request.get("distributionApprovalChecksumSha256") is not None
-        or request.get("resourceLimits", {}).get("maxOutputBytes") != 33_554_432
-        or build_result.get("schemaVersion") != "opengeo.observable-build-result.1.0.0"
-    ):
-        raise PublicationConflict(invalid)
-    if request.get("schemaVersion") not in {
-        "opengeo.observable-build-request.1.0.0",
-        "opengeo.observable-build-request.4.0.0",
-    }:
-        raise PublicationConflict(invalid)
-    return assets
-
-
 def _referenced_publication_pins(
     request: Mapping[str, Any],
     revision: Mapping[str, Any],
@@ -550,9 +448,6 @@ def plan_publication(
     result: dict[str, dict[str, Any]] = {}
     current: dict[str, dict[str, Any]] = {}
     retained = retained_localized_files(previous_release_plan, previous_prefix, public_bucket)
-    retained_originals = retained_original_files(
-        previous_release_plan, previous_prefix, public_bucket
-    )
     original_names: set[str] = set()
     for file in current_files:
         path = _path(file["path"], directory=True)
@@ -572,34 +467,12 @@ def plan_publication(
             file["localizedOutput"] = retained[path]["localizedOutput"]
         elif "localizedOutput" in file:
             raise PublicationConflict("publication_retained_plan_required")
-        if path in retained_originals:
-            original = retained_originals[path]
-            if any(
-                file.get(key) != original.get(key)
-                for key in ("sizeBytes", "checksumSha256", "contentType")
-            ):
-                raise PublicationConflict("publication_original_retained_object_mismatch")
-            file["originalAsset"] = original["originalAsset"]
-            file["originalApproval"] = original["originalApproval"]
-        elif "originalAsset" in file or "originalApproval" in file:
-            raise PublicationConflict("publication_original_retained_plan_required")
-        _pin(
-            file,
-            maximum_bytes=MAX_ORIGINAL_ASSET_BYTES
-            if path in retained_originals
-            else 100_663_296
-            if path in retained
-            else 67_108_864,
-        )
+        _pin(file, maximum_bytes=100_663_296 if path in retained else 67_108_864)
         current[path] = file
         owner = _owner(path, reserved_mounts)
         if owner != mount_path and owner not in omitted_mounts:
-            result[path] = {
-                "path": path,
-                "kind": "original-asset" if path in retained_originals else "copy",
-                "source": dict(file),
-            }
-            if file["sizeBytes"] > 33_554_432 and path not in retained_originals:
+            result[path] = {"path": path, "kind": "copy", "source": dict(file)}
+            if file["sizeBytes"] > 33_554_432:
                 result[path]["maximumBytes"] = 100_663_296 if path in retained else 67_108_864
     built: dict[str, dict[str, Any]] = {}
     mounted = mount_path.lstrip("/")
@@ -643,24 +516,13 @@ def plan_publication(
     revision = source_manifest or {}
     approval = input_distribution or {}
     approved = approval.get("manifest", {})
-    originals = []
-    if approved.get("schemaVersion") == ORIGINAL_APPROVAL_SCHEMA:
-        originals = _original_publication_pins(
-            request,
-            revision,
-            approval,
-            build_result,
-            source_project_id,
-            organization_id,
-            project_id,
-        )
     native_proof = None
     native_maximum = 33_554_432
     native = (
         request.get("schemaVersion") == "opengeo.observable-build-request.4.0.0"
         or build_result.get("schemaVersion") == "opengeo.observable-build-result.2.0.0"
     )
-    referenced = not originals and (
+    referenced = (
         revision.get("schemaVersion") == "opengeo.observable-source-revision.3.0.0"
         or bool(revision.get("referencedFiles"))
         or approved.get("schemaVersion") == "opengeo.observable-input-distribution-approval.2.0.0"
@@ -680,7 +542,7 @@ def plan_publication(
         native_proof, native_maximum = _native_publication_proof(
             request,
             revision,
-            {} if originals else approval,
+            approval,
             build_result,
             outputs,
             source_project_id,
@@ -745,30 +607,6 @@ def plan_publication(
         built[name] = dict(file)
         path = mounted + relative
         add(path, output_copy(path, file))
-    for asset in originals:
-        path = mounted + asset["path"]
-        if any(path.casefold() == name.casefold() for name in result):
-            raise PublicationConflict("publication_original_asset_path_collision")
-        add(
-            path,
-            {
-                "path": path,
-                "kind": "original-asset",
-                "source": {
-                    "bucket": asset["bucket"],
-                    "objectKey": asset["key"],
-                    "s3VersionId": asset["versionId"],
-                    "sizeBytes": asset["sizeBytes"],
-                    "checksumSha256": asset["checksumSha256"],
-                    "contentType": asset["contentType"],
-                    "originalAsset": asset,
-                    "originalApproval": {
-                        "id": approval["id"],
-                        "manifestChecksumSha256": approval["manifest_checksum_sha256"],
-                    },
-                },
-            },
-        )
     if "dist/index.html" not in built:
         raise PublicationConflict("publication_index_required")
     for route in routes:
@@ -1126,3 +964,105 @@ async def publish_step(
         return "needs_attention"
     finally:
         await repository.release(review_id, token)
+
+
+def retained_original_files(plan: Any, prefix: str, bucket: str) -> dict[str, dict[str, Any]]:
+    """Large inherited assets require the prior SQL-selected release's sealed plan."""
+    if plan is None:
+        return {}
+    if (
+        not isinstance(plan, Mapping)
+        or plan.get("bucket") != bucket
+        or plan.get("targetPrefix") != prefix
+        or not isinstance(plan.get("files"), list)
+        or len(plan["files"]) > 2048
+    ):
+        raise PublicationConflict("publication_original_retained_plan_invalid")
+    retained = {}
+    for entry in plan["files"]:
+        if entry.get("kind") != "original-asset":
+            continue
+        path = _path(entry.get("path"))
+        try:
+            asset = original_asset_source(entry.get("source"), public_bucket=bucket)
+        except ValueError as error:
+            raise PublicationConflict("publication_original_retained_plan_invalid") from error
+        if path in retained or not path.endswith(asset["path"]):
+            raise PublicationConflict("publication_original_retained_plan_invalid")
+        retained[path] = dict(entry["source"])
+    return retained
+
+
+def _original_publication_pins(
+    request: Mapping[str, Any],
+    revision: Mapping[str, Any],
+    approval: Mapping[str, Any],
+    build_result: Mapping[str, Any],
+    source_id: UUID,
+    organization_id: UUID,
+    project_id: UUID,
+) -> list[dict[str, Any]]:
+    """Approve exact originals independently of the unchanged compiler input seal."""
+    invalid = "publication_original_authority_invalid"
+    manifest = approval.get("manifest")
+    if (
+        not isinstance(manifest, Mapping)
+        or set(manifest) != ORIGINAL_APPROVAL_KEYS
+        or manifest.get("schemaVersion") != ORIGINAL_APPROVAL_SCHEMA
+        or manifest.get("organizationId") != str(organization_id)
+        or manifest.get("projectId") != str(project_id)
+        or manifest.get("sourceProjectId") != str(source_id)
+        or manifest.get("sourceRevisionId") != revision.get("revisionId")
+        or revision.get("sourceProjectId") != str(source_id)
+        or request.get("sourceProjectId") != str(source_id)
+        or request.get("sourceRevisionId") != revision.get("revisionId")
+        or request.get("sourceManifestChecksumSha256") != _jsonb_checksum(revision)
+        or manifest.get("sourceManifestChecksumSha256") != _jsonb_checksum(revision)
+        or manifest.get("compilerImageDigest") != request.get("compilerImageDigest")
+        or manifest.get("outputProfile") != "default-32m"
+        or request.get("outputProfile", "default-32m") != "default-32m"
+        or manifest.get("artifactInputsChecksumSha256") is not None
+        or any(manifest.get(key) != [] for key in ("dataAttachments", "archiveRights", "artifacts"))
+        or any(revision.get(key, []) for key in ("dataAttachments", "referencedFiles"))
+        or not isinstance(manifest.get("originalAssets"), list)
+        or not 1 <= len(manifest["originalAssets"]) <= MAX_ORIGINAL_ASSETS
+        or approval.get("manifest_checksum_sha256") != _jsonb_checksum(manifest)
+        or approval.get("revoked", False)
+        or build_result.get("inputManifestChecksumSha256") != _jsonb_checksum(revision)
+        or build_result.get("requestChecksumSha256") != _jsonb_checksum(request)
+        or build_result.get("compilerImageDigest") != request.get("compilerImageDigest")
+    ):
+        raise PublicationConflict(invalid)
+    try:
+        if str(UUID(approval.get("id"))) != approval.get("id"):
+            raise ValueError(invalid)
+        assets = [original_asset_pin(pin) for pin in manifest["originalAssets"]]
+    except (TypeError, ValueError, AttributeError) as error:
+        raise PublicationConflict(invalid) from error
+    paths = [asset["path"].casefold() for asset in assets]
+    identities = [(asset["sessionId"], asset["ordinal"]) for asset in assets]
+    if (
+        len(set(paths)) != len(paths)
+        or len(set(identities)) != len(identities)
+        or paths != sorted(paths)
+        or sum(asset["sizeBytes"] for asset in assets) > MAX_ORIGINAL_ASSET_BYTES
+    ):
+        raise PublicationConflict(invalid)
+    if request.get("schemaVersion") == "opengeo.observable-build-request.1.0.0" and (
+        request.get("purpose") not in {"preview", "release_candidate"}
+        or request.get("frameworkVersion") != "1.13.4"
+        or request.get("networkPolicy") != "deny_all"
+        or "outputRepresentation" in request
+        or "artifactInputsChecksumSha256" in request
+        or request.get("distributionApprovalId") is not None
+        or request.get("distributionApprovalChecksumSha256") is not None
+        or request.get("resourceLimits", {}).get("maxOutputBytes") != 33_554_432
+        or build_result.get("schemaVersion") != "opengeo.observable-build-result.1.0.0"
+    ):
+        raise PublicationConflict(invalid)
+    if request.get("schemaVersion") not in {
+        "opengeo.observable-build-request.1.0.0",
+        "opengeo.observable-build-request.4.0.0",
+    }:
+        raise PublicationConflict(invalid)
+    return assets

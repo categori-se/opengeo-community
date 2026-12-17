@@ -382,36 +382,6 @@ def test_arcgis_and_wfs_contracts_pin_collection_fields_order_and_page_limits() 
     }
 
 
-def test_wfs_gml_format_is_validated_before_repository_dispatch() -> None:
-    repository = FakeSourceRepository()
-    client = api_client(repository)
-    source = {
-        "type": "wfs",
-        "url": "https://maps.example.test/geoserver/wfs",
-        "type_name": "water:samples",
-        "geometry_name": "geom",
-        "fields": ["id", "name"],
-        "sort_by": "id",
-        "geometry_type": "Point",
-        "output_format": "application/gml+xml; version=3.2",
-    }
-    response = client.post(
-        f"/projects/{PROJECT_ID}/sources",
-        headers=headers(),
-        json={"name": "GML water samples", "source": source},
-    )
-    assert response.status_code == 201
-    assert repository.calls[0][3].configuration["output_format"] == source["output_format"]
-    source["output_format"] = "text/html"
-    denied = client.post(
-        f"/projects/{PROJECT_ID}/sources",
-        headers=headers(),
-        json={"name": "Invalid source", "source": source},
-    )
-    assert denied.status_code == 422
-    assert len(repository.calls) == 1
-
-
 def test_feature_source_contracts_reject_ambiguous_or_unstable_collection_shapes() -> None:
     repository = FakeSourceRepository()
     client = api_client(repository)

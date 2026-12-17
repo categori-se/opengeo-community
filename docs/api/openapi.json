@@ -310,6 +310,25 @@
         "title": "AnalysisPreviewRequest",
         "type": "object"
       },
+      "ApplyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_composition_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Composition Version"
+          }
+        },
+        "title": "ApplyRequest",
+        "type": "object"
+      },
       "ApplySpatialCatalogBulkRequest": {
         "additionalProperties": false,
         "properties": {
@@ -693,6 +712,83 @@
         "title": "AssignDiscussionRequest",
         "type": "object"
       },
+      "AssistanceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "access_container_id": {
+            "format": "uuid",
+            "title": "Access Container Id",
+            "type": "string"
+          },
+          "allow_external_processing": {
+            "const": true,
+            "title": "Allow External Processing",
+            "type": "boolean"
+          },
+          "baseline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BaselineScope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "composition_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Composition Id"
+          },
+          "kind": {
+            "default": "map_chat",
+            "enum": [
+              "map_chat",
+              "esia_baseline"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "previous_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Run Id"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "access_container_id",
+          "message",
+          "allow_external_processing"
+        ],
+        "title": "AssistanceRequest",
+        "type": "object"
+      },
       "AttributeQueryStepRequest": {
         "additionalProperties": false,
         "properties": {
@@ -736,6 +832,67 @@
           "operator"
         ],
         "title": "AttributeQueryStepRequest",
+        "type": "object"
+      },
+      "BaselineScope": {
+        "additionalProperties": false,
+        "properties": {
+          "area": {
+            "$ref": "#/components/schemas/StudyArea"
+          },
+          "dataset_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Dataset Ids",
+            "type": "array"
+          },
+          "period_end": {
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "sector": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Sector",
+            "type": "string"
+          },
+          "topics": {
+            "items": {
+              "enum": [
+                "physical_environment",
+                "climate_water",
+                "biodiversity",
+                "communities",
+                "land_livelihoods",
+                "health_services",
+                "cultural_heritage",
+                "access_mobility"
+              ],
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Topics",
+            "type": "array"
+          }
+        },
+        "required": [
+          "area",
+          "period_start",
+          "period_end",
+          "sector",
+          "topics"
+        ],
+        "title": "BaselineScope",
         "type": "object"
       },
       "BindImportedDatasetRequest": {
@@ -2579,6 +2736,84 @@
         "title": "ConnectionCapabilitiesResponse",
         "type": "object"
       },
+      "ConnectionSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/ProviderLimits"
+          },
+          "model": {
+            "default": "gpt-6.1-terra",
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$",
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "const": "openai",
+            "default": "openai",
+            "title": "Provider",
+            "type": "string"
+          },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "low",
+            "title": "Reasoning Effort"
+          }
+        },
+        "title": "ConnectionSettings",
+        "type": "object"
+      },
+      "ConnectionUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ConnectionSettings"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "ConnectionUpdate",
+        "type": "object"
+      },
       "CopyEstimateResponse": {
         "properties": {
           "capture_scope": {
@@ -4011,6 +4246,35 @@
               }
             ],
             "title": "Discovery Job Id"
+          },
+          "identity": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "endpoint": "#/components/schemas/EndpointIdentity",
+                    "publisher_dataset": "#/components/schemas/PublisherDatasetIdentity",
+                    "stac_asset": "#/components/schemas/StacAssetIdentity"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/EndpointIdentity"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StacAssetIdentity"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PublisherDatasetIdentity"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identity"
           },
           "name": {
             "maxLength": 200,
@@ -6089,6 +6353,14 @@
             "title": "Document",
             "type": "object"
           },
+          "suggestion_reviews": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Suggestion Reviews",
+            "type": "array"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -7538,6 +7810,29 @@
         "title": "DuplicateMapRequest",
         "type": "object"
       },
+      "EditionIdentifier": {
+        "additionalProperties": false,
+        "properties": {
+          "identifier": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Identifier",
+            "type": "string"
+          },
+          "scheme": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Scheme",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scheme",
+          "identifier"
+        ],
+        "title": "EditionIdentifier",
+        "type": "object"
+      },
       "EmbeddedImportCandidateRequest": {
         "additionalProperties": false,
         "properties": {
@@ -7629,6 +7924,49 @@
           "checksum_sha256"
         ],
         "title": "EmbeddedImportCandidateRequest",
+        "type": "object"
+      },
+      "EndpointIdentity": {
+        "additionalProperties": false,
+        "properties": {
+          "configuration": {
+            "additionalProperties": true,
+            "title": "Configuration",
+            "type": "object"
+          },
+          "kind": {
+            "const": "endpoint",
+            "title": "Kind",
+            "type": "string"
+          },
+          "protocol": {
+            "enum": [
+              "xyz",
+              "wms",
+              "wfs",
+              "arcgis",
+              "cog",
+              "geojson",
+              "pmtiles",
+              "imageserver",
+              "mapserver"
+            ],
+            "title": "Protocol",
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "protocol",
+          "url"
+        ],
+        "title": "EndpointIdentity",
         "type": "object"
       },
       "ExactObjectRequest": {
@@ -11622,6 +11960,197 @@
         "title": "ImportResourceMetadataRequest",
         "type": "object"
       },
+      "IntakeCapture": {
+        "additionalProperties": false,
+        "description": "An explicit, already accepted estimate, or an exact prior child job.",
+        "properties": {
+          "prior_job_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prior Job Id"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreateSourceCaptureRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_revision": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Source Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_revision"
+        ],
+        "title": "IntakeCapture",
+        "type": "object"
+      },
+      "IntakeInspection": {
+        "additionalProperties": false,
+        "properties": {
+          "collection_ref": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection Ref"
+          },
+          "kind": {
+            "default": "collection",
+            "enum": [
+              "catalog",
+              "collection"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "service_url": {
+            "maxLength": 2048,
+            "minLength": 9,
+            "title": "Service Url",
+            "type": "string"
+          },
+          "source_type": {
+            "enum": [
+              "arcgis",
+              "wfs"
+            ],
+            "title": "Source Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_type",
+          "service_url"
+        ],
+        "title": "IntakeInspection",
+        "type": "object"
+      },
+      "IntakeLimits": {
+        "additionalProperties": false,
+        "properties": {
+          "operations": {
+            "default": 200,
+            "maximum": 400.0,
+            "minimum": 1.0,
+            "title": "Operations",
+            "type": "integer"
+          },
+          "provider_bytes": {
+            "default": 314572800,
+            "maximum": 1073741824.0,
+            "minimum": 0.0,
+            "title": "Provider Bytes",
+            "type": "integer"
+          },
+          "provider_requests": {
+            "default": 150,
+            "maximum": 600.0,
+            "minimum": 0.0,
+            "title": "Provider Requests",
+            "type": "integer"
+          },
+          "worker_seconds": {
+            "default": 300,
+            "maximum": 600.0,
+            "minimum": 60.0,
+            "title": "Worker Seconds",
+            "type": "integer"
+          }
+        },
+        "title": "IntakeLimits",
+        "type": "object"
+      },
+      "IntakeSeed": {
+        "additionalProperties": false,
+        "properties": {
+          "capture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntakeCapture"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dataset_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset Id"
+          },
+          "input_id": {
+            "pattern": "^[A-Za-z0-9_.:/-]{1,160}$",
+            "title": "Input Id",
+            "type": "string"
+          },
+          "inspection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntakeInspection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "original": {
+            "maxLength": 8192,
+            "minLength": 1,
+            "title": "Original",
+            "type": "string"
+          },
+          "register_id": {
+            "pattern": "^[A-Za-z0-9_.:/-]{1,160}$",
+            "title": "Register Id",
+            "type": "string"
+          },
+          "registration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreateExternalSourceRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "register_id",
+          "input_id",
+          "original"
+        ],
+        "title": "IntakeSeed",
+        "type": "object"
+      },
       "InvalidateTileCacheRequest": {
         "additionalProperties": false,
         "properties": {
@@ -11932,6 +12461,93 @@
           "style_key"
         ],
         "title": "LayerCatalogResponse",
+        "type": "object"
+      },
+      "LayerDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "dataMode": {
+            "default": "live_unpinned",
+            "enum": [
+              "live_unpinned",
+              "retained"
+            ],
+            "title": "Datamode",
+            "type": "string"
+          },
+          "datasetVersionId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datasetversionid"
+          },
+          "presentation": {
+            "additionalProperties": true,
+            "title": "Presentation",
+            "type": "object"
+          },
+          "schemaVersion": {
+            "const": "opengeo.layer.1.0.0",
+            "default": "opengeo.layer.1.0.0",
+            "title": "Schemaversion",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "LayerDefinition",
+        "type": "object"
+      },
+      "LayerDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "datasetId": {
+            "format": "uuid",
+            "title": "Datasetid",
+            "type": "string"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/LayerDefinition"
+          },
+          "distributionId": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distributionid"
+          },
+          "expectedRevision": {
+            "maximum": 2147483646.0,
+            "minimum": 0.0,
+            "title": "Expectedrevision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "datasetId",
+          "expectedRevision",
+          "definition"
+        ],
+        "title": "LayerDraft",
         "type": "object"
       },
       "LinkBlock": {
@@ -17680,6 +18296,48 @@
         "title": "ProtectedCopyResponse",
         "type": "object"
       },
+      "ProviderLimits": {
+        "additionalProperties": false,
+        "properties": {
+          "max_model_calls": {
+            "default": 3,
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Max Model Calls",
+            "type": "integer"
+          },
+          "max_output_tokens": {
+            "default": 2048,
+            "maximum": 4096.0,
+            "minimum": 256.0,
+            "title": "Max Output Tokens",
+            "type": "integer"
+          },
+          "max_runs_per_day": {
+            "default": 30,
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Max Runs Per Day",
+            "type": "integer"
+          },
+          "max_tool_calls": {
+            "default": 4,
+            "maximum": 8.0,
+            "minimum": 0.0,
+            "title": "Max Tool Calls",
+            "type": "integer"
+          },
+          "timeout_seconds": {
+            "default": 60,
+            "maximum": 90.0,
+            "minimum": 10.0,
+            "title": "Timeout Seconds",
+            "type": "integer"
+          }
+        },
+        "title": "ProviderLimits",
+        "type": "object"
+      },
       "PublicCatalogCommunityResponse": {
         "additionalProperties": false,
         "properties": {
@@ -18723,6 +19381,82 @@
         "title": "PublicSpatialPreviewResponse",
         "type": "object"
       },
+      "PublicSpatialPublication": {
+        "properties": {
+          "binding_id": {
+            "format": "uuid",
+            "title": "Binding Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "title": "Created By",
+            "type": "string"
+          },
+          "disabled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled At"
+          },
+          "disabled_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled By"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "publication_id": {
+            "format": "uuid",
+            "title": "Publication Id",
+            "type": "string"
+          },
+          "service_id": {
+            "format": "uuid",
+            "title": "Service Id",
+            "type": "string"
+          },
+          "wms_service_id": {
+            "format": "uuid",
+            "title": "Wms Service Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "publication_id",
+          "project_id",
+          "service_id",
+          "binding_id",
+          "wms_service_id",
+          "created_by",
+          "created_at",
+          "disabled_by",
+          "disabled_at"
+        ],
+        "title": "PublicSpatialPublication",
+        "type": "object"
+      },
       "PublicWmsServiceResponse": {
         "properties": {
           "created_at": {
@@ -19103,6 +19837,45 @@
           "expected_version"
         ],
         "title": "PublishSiteRequest",
+        "type": "object"
+      },
+      "PublisherDatasetIdentity": {
+        "additionalProperties": false,
+        "properties": {
+          "edition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditionIdentifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "identifier": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Identifier",
+            "type": "string"
+          },
+          "kind": {
+            "const": "publisher_dataset",
+            "title": "Kind",
+            "type": "string"
+          },
+          "publisher": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Publisher",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "publisher",
+          "identifier"
+        ],
+        "title": "PublisherDatasetIdentity",
         "type": "object"
       },
       "PutDatasetPermissionRequest": {
@@ -22083,6 +22856,51 @@
         "title": "ReviewAccountRequest",
         "type": "object"
       },
+      "ReviewDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "accepted",
+              "rejected"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "expectedVersion": {
+            "maximum": 2147483646.0,
+            "minimum": 0.0,
+            "title": "Expectedversion",
+            "type": "integer"
+          },
+          "inferredIndex": {
+            "maximum": 63.0,
+            "minimum": 0.0,
+            "title": "Inferredindex",
+            "type": "integer"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale"
+          }
+        },
+        "required": [
+          "expectedVersion",
+          "inferredIndex",
+          "decision"
+        ],
+        "title": "ReviewDraft",
+        "type": "object"
+      },
       "ReviewFrameworkPublicationRequest": {
         "additionalProperties": false,
         "properties": {
@@ -23566,6 +24384,297 @@
         "title": "SourceDiscoveryResultResponse",
         "type": "object"
       },
+      "SourceIntakeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "access_container_id": {
+            "format": "uuid",
+            "title": "Access Container Id",
+            "type": "string"
+          },
+          "action": {
+            "default": "register_references",
+            "enum": [
+              "inspect",
+              "register_references",
+              "register_with_capture"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/IntakeLimits"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "seeds": {
+            "items": {
+              "$ref": "#/components/schemas/IntakeSeed"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Seeds",
+            "type": "array"
+          },
+          "workflow_kind": {
+            "const": "source_intake",
+            "default": "source_intake",
+            "title": "Workflow Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "access_container_id",
+          "seeds"
+        ],
+        "title": "SourceIntakeRequest",
+        "type": "object"
+      },
+      "SourceRegistrationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "classification": {
+            "default": "internal",
+            "enum": [
+              "public",
+              "internal",
+              "confidential",
+              "restricted"
+            ],
+            "title": "Classification",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "discovery_job_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discovery Job Id"
+          },
+          "identity": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "endpoint": "#/components/schemas/EndpointIdentity",
+                    "publisher_dataset": "#/components/schemas/PublisherDatasetIdentity",
+                    "stac_asset": "#/components/schemas/StacAssetIdentity"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/EndpointIdentity"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StacAssetIdentity"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PublisherDatasetIdentity"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identity"
+          },
+          "library_id": {
+            "format": "uuid",
+            "title": "Library Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "discriminator": {
+              "mapping": {
+                "arcgis": "#/components/schemas/ArcgisSourceDefinition",
+                "cog": "#/components/schemas/COGSourceDefinition",
+                "geojson": "#/components/schemas/GeoJsonArchiveSourceDefinition",
+                "imageserver": "#/components/schemas/ImageServerSourceDefinition",
+                "mapserver": "#/components/schemas/MapServerSourceDefinition",
+                "pmtiles": "#/components/schemas/PMTilesSourceDefinition",
+                "wfs": "#/components/schemas/WfsSourceDefinition",
+                "wms": "#/components/schemas/WMSSourceDefinition",
+                "xyz": "#/components/schemas/XYZSourceDefinition"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/XYZSourceDefinition"
+              },
+              {
+                "$ref": "#/components/schemas/WMSSourceDefinition"
+              },
+              {
+                "$ref": "#/components/schemas/PMTilesSourceDefinition"
+              },
+              {
+                "$ref": "#/components/schemas/GeoJsonArchiveSourceDefinition"
+              },
+              {
+                "$ref": "#/components/schemas/ArcgisSourceDefinition"
+              },
+              {
+                "$ref": "#/components/schemas/MapServerSourceDefinition"
+              },
+              {
+                "$ref": "#/components/schemas/ImageServerSourceDefinition"
+              },
+              {
+                "$ref": "#/components/schemas/COGSourceDefinition"
+              },
+              {
+                "$ref": "#/components/schemas/WfsSourceDefinition"
+              }
+            ],
+            "title": "Source"
+          },
+          "tags": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "source",
+          "library_id"
+        ],
+        "title": "SourceRegistrationRequest",
+        "type": "object"
+      },
+      "SourceResolutionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "identity": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "endpoint": "#/components/schemas/EndpointIdentity",
+                    "publisher_dataset": "#/components/schemas/PublisherDatasetIdentity",
+                    "stac_asset": "#/components/schemas/StacAssetIdentity"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/EndpointIdentity"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StacAssetIdentity"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PublisherDatasetIdentity"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identity"
+          },
+          "library_id": {
+            "format": "uuid",
+            "title": "Library Id",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "arcgis": "#/components/schemas/ArcgisSourceDefinition",
+                    "cog": "#/components/schemas/COGSourceDefinition",
+                    "geojson": "#/components/schemas/GeoJsonArchiveSourceDefinition",
+                    "imageserver": "#/components/schemas/ImageServerSourceDefinition",
+                    "mapserver": "#/components/schemas/MapServerSourceDefinition",
+                    "pmtiles": "#/components/schemas/PMTilesSourceDefinition",
+                    "wfs": "#/components/schemas/WfsSourceDefinition",
+                    "wms": "#/components/schemas/WMSSourceDefinition",
+                    "xyz": "#/components/schemas/XYZSourceDefinition"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/XYZSourceDefinition"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WMSSourceDefinition"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PMTilesSourceDefinition"
+                  },
+                  {
+                    "$ref": "#/components/schemas/GeoJsonArchiveSourceDefinition"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ArcgisSourceDefinition"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MapServerSourceDefinition"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ImageServerSourceDefinition"
+                  },
+                  {
+                    "$ref": "#/components/schemas/COGSourceDefinition"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WfsSourceDefinition"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "library_id"
+        ],
+        "title": "SourceResolutionRequest",
+        "type": "object"
+      },
       "SpatialCatalogBulkResponse": {
         "properties": {
           "applied_operations": {
@@ -24539,6 +25648,92 @@
           "disabled_at"
         ],
         "title": "SpatialServiceStoreResponse",
+        "type": "object"
+      },
+      "StacAssetIdentity": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Asset",
+            "type": "string"
+          },
+          "catalog": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Catalog",
+            "type": "string"
+          },
+          "collection": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection"
+          },
+          "edition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditionIdentifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Item",
+            "type": "string"
+          },
+          "kind": {
+            "const": "stac_asset",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "catalog",
+          "collection",
+          "item",
+          "asset"
+        ],
+        "title": "StacAssetIdentity",
+        "type": "object"
+      },
+      "StudyArea": {
+        "additionalProperties": false,
+        "properties": {
+          "bbox": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "bbox"
+        ],
+        "title": "StudyArea",
         "type": "object"
       },
       "TableBlock": {
@@ -28908,6 +30103,400 @@
         ]
       }
     },
+    "/assistant/connection": {
+      "get": {
+        "operationId": "configuration_assistant_connection_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Configuration Assistant Connection Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Configuration",
+        "tags": [
+          "AI assistance"
+        ]
+      },
+      "put": {
+        "operationId": "configure_assistant_connection_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Configure Assistant Connection Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Configure",
+        "tags": [
+          "AI assistance"
+        ]
+      }
+    },
+    "/assistant/runs": {
+      "post": {
+        "operationId": "start_assistant_runs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Start Assistant Runs Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start",
+        "tags": [
+          "AI assistance"
+        ]
+      }
+    },
+    "/assistant/runs/{run_id}": {
+      "get": {
+        "operationId": "status_assistant_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Status Assistant Runs  Run Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Status",
+        "tags": [
+          "AI assistance"
+        ]
+      }
+    },
+    "/assistant/runs/{run_id}/apply": {
+      "post": {
+        "operationId": "apply_assistant_runs__run_id__apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Apply Assistant Runs  Run Id  Apply Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Apply",
+        "tags": [
+          "AI assistance"
+        ]
+      }
+    },
+    "/assistant/runs/{run_id}/cancel": {
+      "post": {
+        "operationId": "cancel_assistant_runs__run_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cancel Assistant Runs  Run Id  Cancel Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel",
+        "tags": [
+          "AI assistance"
+        ]
+      }
+    },
     "/auth/account-requests": {
       "get": {
         "operationId": "list_account_requests_auth_account_requests_get",
@@ -29387,6 +30976,150 @@
         "summary": "Layer Catalog",
         "tags": [
           "managed ingestion"
+        ]
+      }
+    },
+    "/catalog/search": {
+      "get": {
+        "operationId": "search_catalog_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Query",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "themes",
+            "required": false,
+            "schema": {
+              "default": [],
+              "items": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Themes",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "uses",
+            "required": false,
+            "schema": {
+              "default": [],
+              "items": {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 16,
+              "title": "Uses",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reviewed_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Reviewed Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 100000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Search Catalog Search Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Search",
+        "tags": [
+          "canonical resources"
         ]
       }
     },
@@ -31370,6 +33103,72 @@
         ]
       }
     },
+    "/datasets/{dataset_id}/catalog-index": {
+      "post": {
+        "operationId": "rebuild_index_datasets__dataset_id__catalog_index_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Rebuild Index Datasets  Dataset Id  Catalog Index Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Rebuild Index",
+        "tags": [
+          "canonical resources"
+        ]
+      }
+    },
     "/datasets/{dataset_id}/discovery-metadata": {
       "get": {
         "operationId": "dataset_discovery_metadata_datasets__dataset_id__discovery_metadata_get",
@@ -31495,6 +33294,151 @@
         "summary": "Dataset Discovery Response",
         "tags": [
           "external source discovery"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/knowledge-reviews": {
+      "post": {
+        "operationId": "review_knowledge_datasets__dataset_id__knowledge_reviews_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Review Knowledge Datasets  Dataset Id  Knowledge Reviews Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Review Knowledge",
+        "tags": [
+          "canonical resources"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/layers": {
+      "get": {
+        "operationId": "dataset_layers_datasets__dataset_id__layers_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Dataset Layers Datasets  Dataset Id  Layers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Dataset Layers",
+        "tags": [
+          "canonical resources"
         ]
       }
     },
@@ -32581,6 +34525,212 @@
         "summary": "Ready",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/layers": {
+      "post": {
+        "operationId": "create_layer_layers_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LayerDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Layer Layers Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Layer",
+        "tags": [
+          "canonical resources"
+        ]
+      }
+    },
+    "/layers/{layer_id}": {
+      "get": {
+        "operationId": "read_layer_layers__layer_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "layer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Layer Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Read Layer Layers  Layer Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Layer",
+        "tags": [
+          "canonical resources"
+        ]
+      },
+      "put": {
+        "operationId": "update_layer_layers__layer_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "layer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Layer Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LayerDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update Layer Layers  Layer Id  Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Layer",
+        "tags": [
+          "canonical resources"
         ]
       }
     },
@@ -34884,6 +37034,29 @@
         "summary": "Exchange Observable Preview Capability",
         "tags": [
           "Observable source authoring"
+        ]
+      }
+    },
+    "/ontology": {
+      "get": {
+        "operationId": "ontology_ontology_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Ontology Ontology Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ontology",
+        "tags": [
+          "canonical resources"
         ]
       }
     },
@@ -64037,6 +66210,94 @@
         ]
       }
     },
+    "/projects/{project_id}/spatial-services/{service_id}/collections/{binding_id}/publications": {
+      "get": {
+        "operationId": "list_public_spatial_publications_projects__project_id__spatial_services__service_id__collections__binding_id__publications_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "service_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Service Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "binding_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Binding Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PublicSpatialPublication"
+                  },
+                  "title": "Response List Public Spatial Publications Projects  Project Id  Spatial Services  Service Id  Collections  Binding Id  Publications Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Public Spatial Publications",
+        "tags": [
+          "governed public spatial services"
+        ]
+      }
+    },
     "/projects/{project_id}/spatial-services/{service_id}/collections/{binding_id}/tile-cache": {
       "get": {
         "operationId": "get_tile_cache_policy_projects__project_id__spatial_services__service_id__collections__binding_id__tile_cache_get",
@@ -70423,6 +72684,497 @@
         "summary": "Unlock Artifact View",
         "tags": [
           "artifact-shares"
+        ]
+      }
+    },
+    "/source-intakes": {
+      "get": {
+        "operationId": "recent_source_intakes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "access_container_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Access Container Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Recent Source Intakes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Recent",
+        "tags": [
+          "source intake"
+        ]
+      },
+      "post": {
+        "operationId": "start_source_intakes_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceIntakeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Start Source Intakes Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start",
+        "tags": [
+          "source intake"
+        ]
+      }
+    },
+    "/source-intakes/{run_id}": {
+      "get": {
+        "operationId": "status_source_intakes__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "access_container_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Access Container Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Status Source Intakes  Run Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Status",
+        "tags": [
+          "source intake"
+        ]
+      }
+    },
+    "/source-intakes/{run_id}/cancel": {
+      "post": {
+        "operationId": "cancel_source_intakes__run_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "access_container_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Access Container Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cancel Source Intakes  Run Id  Cancel Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel",
+        "tags": [
+          "source intake"
+        ]
+      }
+    },
+    "/source-intakes/{run_id}/resume": {
+      "post": {
+        "operationId": "resume_source_intakes__run_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "access_container_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Access Container Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Resume Source Intakes  Run Id  Resume Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resume",
+        "tags": [
+          "source intake"
+        ]
+      }
+    },
+    "/source-registrations": {
+      "post": {
+        "operationId": "register_source_source_registrations_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceRegistrationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalSourceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Register Source",
+        "tags": [
+          "governed external sources"
+        ]
+      }
+    },
+    "/source-resolutions": {
+      "post": {
+        "operationId": "resolve_sources_source_resolutions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-OpenGeo-Organization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Opengeo-Organization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceResolutionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Resolve Sources Source Resolutions Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resolve Sources",
+        "tags": [
+          "governed external sources"
         ]
       }
     },

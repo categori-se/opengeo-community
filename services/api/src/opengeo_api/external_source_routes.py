@@ -431,9 +431,6 @@ class WfsSourceDefinition(RequestModel):
     type: Literal["wfs"]
     url: SourceUrl
     version: Literal["2.0.0"] = "2.0.0"
-    output_format: Literal["application/json", "application/gml+xml; version=3.2"] = (
-        "application/json"
-    )
     type_name: OgcName
     geometry_name: OgcName
     fields: list[OgcName] = Field(min_length=1, max_length=64)
@@ -470,11 +467,6 @@ class WfsSourceDefinition(RequestModel):
     def configuration(self) -> dict[str, Any]:
         return {
             "version": self.version,
-            **(
-                {"output_format": self.output_format}
-                if self.output_format != "application/json"
-                else {}
-            ),
             "type_name": self.type_name,
             "geometry_name": self.geometry_name,
             "fields": self.fields,
