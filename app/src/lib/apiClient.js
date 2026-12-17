@@ -1,3 +1,4 @@
+import {studioAssistantApi} from "./studioAssistantApi.js";
 import {
   UUID_PATTERN,
   ApiClientError,
@@ -222,6 +223,10 @@ export class OpenGeoApiClient {
     this.pendingSessions = new Map();
     this.publicArtifactUrls = new Map();
     this.protectedArtifactUrls = new Map();
+  }
+
+  assistant(options) {
+    return studioAssistantApi(this, options);
   }
 
   externalDatabaseCatalog(projectId) {
@@ -1522,6 +1527,131 @@ export class OpenGeoApiClient {
     );
   }
 
+  async canonicalRequest(path, options = {}) {
+    const {tokenProvider, organizationProvider, baseUrl} = this;
+    const context = Object.freeze({tokenProvider, organizationProvider, baseUrl,
+      token: await tokenProvider.call(this), organization: String(await organizationProvider.call(this)).toLowerCase()});
+    await this.assertCollectionContext(context);
+    const result = await this.request(path, {...options, ...this.collectionRequestOptions(context.organization, context)});
+    await this.assertCollectionContext(context);
+    if (isObject(result) && typeof result.organization_id === "string" && result.organization_id !== context.organization) contract("Canonical response account changed");
+    return result;
+  }
+
+  async getOntologyRegistry() {
+    const result = object(await this.request("/ontology"), "Ontology registry");
+    if (result.schemaVersion !== "opengeo.resource-ontology.1.0.0" || !Array.isArray(result.concepts)
+      || result.concepts.length > 256 || !result.concepts.every(c => isObject(c) && typeof c.uri === "string"
+        && ["theme", "potential_use"].includes(c.kind) && typeof c.labels?.en === "string")) contract("Invalid ontology registry");
+    return result;
+  }
+
+  async searchSemanticCatalog({query = "", themes = [], uses = [], provider = "", reviewedOnly = false, limit = 25, offset = 0} = {}) {
+    const params = pageParameters({limit, offset});
+    if (query) params.set("query", boundedString(query, 200, "Catalog query"));
+    if (provider) params.set("provider", boundedString(provider, 200, "provider"));
+    for (const term of themes) params.append("themes", boundedString(term, 2048, "theme"));
+    for (const term of uses) params.append("uses", boundedString(term, 2048, "potential use"));
+    params.set("reviewed_only", String(Boolean(reviewedOnly)));
+    const result = object(await this.canonicalRequest(`/catalog/search?${params}`), "Semantic Catalog");
+    if (result.schemaVersion !== "opengeo.catalog-search.1.0.0" || !Array.isArray(result.results)
+      || !Array.isArray(result.facets)) contract("Invalid semantic Catalog response");
+    for (const row of result.results) {
+      uuid(row.datasetId, "Catalog Dataset");boundedString(row.title, 300, "Catalog title");
+      if (row.href !== `/layers?id=${row.datasetId}` || !Array.isArray(row.matches)) contract("Invalid Catalog identity");
+    }
+    nonNegativeInteger(result.totalDatasets, "Dataset count");
+    return result;
+  }
+
+  async listReusableLayers(datasetId) {
+    const id = pathUuid(datasetId, "Dataset identity");
+    const rows = await this.canonicalRequest(`/datasets/${id}/layers`);
+    return parseArray(rows, value => {
+      const row = object(value, "Reusable Layer");uuid(row.layerId, "Layer identity");
+      if (uuid(row.datasetId, "Layer Dataset") !== id) contract("Layer Dataset changed");
+      positiveInteger(row.revision, "Layer revision");object(row.definition, "Layer definition");
+      return row;
+    }, "Reusable Layers");
+  }
+
+  async saveReusableLayer({datasetId, layerId = null, expectedRevision = 0, definition, distributionId = null}) {
+    const row = object(await this.canonicalRequest(layerId ? `/layers/${pathUuid(layerId, "Layer identity")}` : "/layers", {
+      method: layerId ? "PUT" : "POST", body: {datasetId: pathUuid(datasetId, "Dataset identity"),
+        expectedRevision, definition, distributionId}
+    }), "Saved Layer");
+    if (row.datasetId !== datasetId || (layerId && row.layerId !== layerId)
+      || row.revision !== expectedRevision + 1) contract("Saved Layer identity changed");
+    uuid(row.layerId, "saved Layer");return row;
+  }
+
+  async reviewDatasetKnowledge(datasetId, {expectedVersion, inferredIndex, decision, rationale = null}) {
+    return parseDatasetKnowledge(await this.canonicalRequest(`/datasets/${pathUuid(datasetId, "Dataset identity")}/knowledge-reviews`, {
+      method: "POST", body: {expectedVersion, inferredIndex, decision, rationale}
+    }), datasetId);
+  }
+
+  async resolveRegisteredSource(libraryId, source) {
+    return this.canonicalRequest("/source-resolutions", {method: "POST", body: {library_id: pathUuid(libraryId, "library"), source}});
+  }
+
+  async startSourceIntake(request) {
+    const runId = pathUuid(request.request_id, "intake run");
+    const libraryId = pathUuid(request.access_container_id, "intake library");
+    return parseSourceIntake(await this.canonicalRequest("/source-intakes", {method: "POST", body: request}), libraryId, runId);
+  }
+
+  async getSourceIntake(libraryId, runId) {
+    return parseSourceIntake(await this.canonicalRequest(`/source-intakes/${pathUuid(runId, "intake run")}?access_container_id=${pathUuid(libraryId, "intake library")}`), pathUuid(libraryId, "intake library"), runId);
+  }
+
+  async resumeSourceIntake(libraryId, runId) {
+    return parseSourceIntake(await this.canonicalRequest(`/source-intakes/${pathUuid(runId, "intake run")}/resume?access_container_id=${pathUuid(libraryId, "intake library")}`, {method: "POST"}), pathUuid(libraryId, "intake library"), runId);
+  }
+
+  async cancelSourceIntake(libraryId, runId) {
+    return parseSourceIntake(await this.canonicalRequest(`/source-intakes/${pathUuid(runId, "intake run")}/cancel?access_container_id=${pathUuid(libraryId, "intake library")}`, {method: "POST"}), pathUuid(libraryId, "intake library"), runId);
+  }
+
+  async listSourceIntakes(libraryId) {
+    const id = pathUuid(libraryId, "intake library");
+    const rows = await this.canonicalRequest(`/source-intakes?access_container_id=${encodeURIComponent(id)}`);
+    if (!Array.isArray(rows) || rows.length > 20) contract("Invalid intake history");
+    return rows.map(row => {
+      object(row, "Intake summary"); uuid(row.run_id, "intake run");
+      if (row.access_container_id !== id || !["queued", "running", "succeeded", "failed", "cancelled"].includes(row.state)) contract("Intake history scope changed");
+      timestamp(row.created_at, "intake creation"); boolean(row.complete, "intake completeness");
+      if (!Number.isInteger(row.item_count) || row.item_count < 1 || row.item_count > 50) contract("Invalid intake item count");
+      return row;
+    });
+  }
+
+  async listCatalogSources(filters = {}) {
+    return parseArray(await this.request(`/catalog/source-groups${datasetQuery(filters)}`), value => {
+      const r=object(value,"Catalog source folder"),source=r.source===null?null:parseCatalogSource(r.source);
+      const workspaceId=nullableUuid(r.workspace_id,"Catalog source access workspace");
+      const key=boundedString(r.key,2048,"Catalog folder key");
+      if(key!==(source?.key ?? `workspace:${workspaceId}`))contract("Catalog folder identity mismatch");
+      return {key,source,workspaceId,count:nonNegativeInteger(r.count,"Catalog folder count"),updatedAt:timestamp(r.updated_at,"Catalog folder modified")};
+    }, "Catalog source folders");
+  }
+
+  async setCatalogRegistration(datasetId, registered, {context: originalContext = null} = {}) {
+    const context = originalContext && Object.freeze({...originalContext});
+    await this.assertCollectionContext(context);
+    const id = pathUuid(datasetId, "dataset id");
+    const wanted = boolean(registered, "catalog registration");
+    const result = object(await this.request(`/datasets/${id}/catalog-registration`, {
+      ...(context ? this.collectionRequestOptions(context.organization, context) : {}),
+      method: "PUT", body: {registered: wanted}
+    }), "catalog registration");
+    if (uuid(result.dataset_id, "registered dataset") !== id || boolean(result.registered, "registered") !== wanted) {
+      contract("Catalog registration changed unexpectedly");
+    }
+    await this.assertCollectionContext(context);
+    return wanted;
+  }
+
   async searchLayers({query = null, projectId = null, clientId = null, classification = null, ...page} = {}) {
     const params = pageParameters(page);
     if (query) params.set("query", boundedString(query, 200, "layer query"));
@@ -2232,61 +2362,51 @@ export class OpenGeoApiClient {
   }
 
   /** @returns {Promise<PublicCatalogRecord>} */
-  async getPublicResource(organizationId, projectId, resourceId, {signal} = {}) {
+  async getPublicResource(organizationId, projectId, resourceId) {
     return parsePublicCatalogRecord(
       await this.request(
         `/public/organizations/${pathUuid(organizationId, "organization id")}/projects/${pathUuid(projectId, "project id")}/resources/${pathUuid(resourceId, "resource id")}`,
-        {anonymous: true, signal}
+        {anonymous: true}
       )
     );
   }
 
   /** @returns {Promise<PublicSpatialPreview>} */
-  async getPublicSpatialPreview(organizationId, projectId, resourceId, {signal} = {}) {
+  async getPublicSpatialPreview(organizationId, projectId, resourceId) {
     return parsePublicSpatialPreview(
       await this.request(
         `/public/organizations/${pathUuid(organizationId, "organization id")}/projects/${pathUuid(projectId, "project id")}/resources/${pathUuid(resourceId, "resource id")}/spatial-preview`,
-        {anonymous: true, signal}
+        {anonymous: true}
       )
     );
   }
 
   /** @returns {Promise<PublicDocumentPreview>} */
-  async getPublicDocumentPreview(organizationId, projectId, resourceId, {signal} = {}) {
+  async getPublicDocumentPreview(organizationId, projectId, resourceId) {
     return parsePublicDocumentPreview(
       await this.request(
         `/public/organizations/${pathUuid(organizationId, "organization id")}/projects/${pathUuid(projectId, "project id")}/resources/${pathUuid(resourceId, "resource id")}/document-preview`,
-        {anonymous: true, signal}
+        {anonymous: true}
       )
     );
   }
 
   /** @returns {Promise<PublicDatasetDocumentPreview>} */
-  async getPublicDatasetDocumentPreview(organizationId, projectId, resourceId, {signal} = {}) {
+  async getPublicDatasetDocumentPreview(organizationId, projectId, resourceId) {
     return parsePublicDatasetDocumentPreview(
       await this.request(
         `/public/organizations/${pathUuid(organizationId, "organization id")}/projects/${pathUuid(projectId, "project id")}/resources/${pathUuid(resourceId, "resource id")}/dataset-document-preview`,
-        {anonymous: true, signal}
+        {anonymous: true}
       )
     );
   }
 
-  async getPublicMapArtifactPreview(organizationId, projectId, resourceId, {signal} = {}) {
-    const organization = pathUuid(organizationId, "organization id");
-    const value = parsePublicMapArtifactPreview(await this.request(
-      `/public/organizations/${organization}/projects/${pathUuid(projectId, "project id")}/resources/${pathUuid(resourceId, "resource id")}/map-artifact-preview`,
-      {anonymous: true, signal}
-    ), organization);
-    if (value.resourceId !== resourceId) contract("public map Artifact resource identity changed");
-    return value;
-  }
-
   /** @returns {Promise<PublicMapPreview>} */
-  async getPublicMapPreview(organizationId, projectId, resourceId, {signal} = {}) {
+  async getPublicMapPreview(organizationId, projectId, resourceId) {
     return parsePublicMapPreview(
       await this.request(
         `/public/organizations/${pathUuid(organizationId, "organization id")}/projects/${pathUuid(projectId, "project id")}/resources/${pathUuid(resourceId, "resource id")}/map-preview`,
-        {anonymous: true, signal}
+        {anonymous: true}
       )
     );
   }
@@ -2316,6 +2436,19 @@ export class OpenGeoApiClient {
       )
     );
     if (record.projectId !== project || record.id !== resource) contract("Governed resource response scope mismatch");
+    return record;
+  }
+
+  async getResourceVersion(projectId, resourceId, versionNumber) {
+    const project = pathUuid(projectId, "project id"), resource = pathUuid(resourceId, "resource id");
+    const version = integerBetween(versionNumber, 1, 9007199254740991, "resource version");
+    const record = parseGovernedResource(await this.request(
+      `/projects/${project}/resources/${resource}/versions/${version}`
+    ));
+    if (record.projectId !== project || record.id !== resource
+      || record.versionNumber !== version || !record.selectedVersionId) {
+      contract("Governed resource version response scope mismatch");
+    }
     return record;
   }
 
@@ -5742,10 +5875,15 @@ export class OpenGeoApiClient {
   async requestResponse(
     path,
     {
-      method = "GET", body, organizationRequired = true, organizationId: selectedOrganizationId, signal,
+      method = "GET", body, xmlBody, organizationRequired = true, organizationId: selectedOrganizationId, signal,
       accept = "application/json", anonymous = false, token: selectedToken, beforeDispatch, beforeDispatchNow
     } = {}
   ) {
+    if (xmlBody !== undefined && (method !== "POST" || body !== undefined
+      || typeof xmlBody !== "string" || !xmlBody.length || xmlBody.includes("\0")
+      || new TextEncoder().encode(xmlBody).length > 65536)) {
+      throw new TypeError("XML requests require one bounded POST body");
+    }
     const headers = new Headers({accept});
     if (!anonymous) {
       const token = selectedToken === undefined ? await this.tokenProvider() : selectedToken;
@@ -5766,6 +5904,7 @@ export class OpenGeoApiClient {
       }
     }
     if (body !== undefined) headers.set("content-type", "application/json");
+    if (xmlBody !== undefined) headers.set("content-type", "application/xml; charset=utf-8");
     if (beforeDispatch) await beforeDispatch();
     if (beforeDispatchNow) beforeDispatchNow();
 
@@ -5775,7 +5914,7 @@ export class OpenGeoApiClient {
       const fetchResponse = (requestSignal) => this.fetchImplementation(`${requestBaseUrl}${path}`, {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: xmlBody ?? (body === undefined ? undefined : JSON.stringify(body)),
         credentials: "omit",
         redirect: "error",
         referrerPolicy: "no-referrer",
@@ -5784,42 +5923,35 @@ export class OpenGeoApiClient {
       if (path === "/auth/session" && method === "GET" && body === undefined && !anonymous) {
         const scope = JSON.stringify([requestBaseUrl, [...headers]]);
         const loadSession = async (requestSignal) => {
-          const started = performance.now(), deadline = started + 60_000;
-          const flightSignal = AbortSignal.any([requestSignal, AbortSignal.timeout(60_000)]);
-          let current = await fetchResponse(flightSignal);
-          for (let attempt = 0; attempt < 4; attempt++) {
-            if (current.status !== 503) return current;
-            let detail;
-            try { detail = (await current.clone().json())?.detail; }
-            catch { return current; }
-            if (detail !== "identity_store_unavailable") return current;
-            const retryAfter = current.headers.get("retry-after");
-            const seconds = retryAfter !== null && /^\d+$/.test(retryAfter) ? Number(retryAfter) : 0;
-            const resuming = seconds > 0 && seconds <= 5;
-            // Only an explicit database-resume response gets the longer recovery.
-            // Unknown identity failures retain the existing single read retry.
-            if (attempt === 3 || (attempt > 0 && !resuming)) return current;
-            const delay = resuming
-              ? Math.max(seconds * 1000, [5000, 10000, 15000][attempt])
-              : Math.max(0, 2000 - (performance.now() - started));
-            if (performance.now() + delay >= deadline) return current;
-            if (delay > 0) await new Promise((resolve, reject) => {
-              flightSignal.throwIfAborted();
-              const abort = () => {
-                clearTimeout(timer);
-                flightSignal.removeEventListener("abort", abort);
-                reject(flightSignal.reason ?? new DOMException("Aborted", "AbortError"));
-              };
-              const timer = setTimeout(() => {
-                flightSignal.removeEventListener("abort", abort);
-                resolve();
-              }, delay);
-              flightSignal.addEventListener("abort", abort, {once: true});
-            });
-            flightSignal.throwIfAborted();
-            current = await fetchResponse(flightSignal);
-          }
-          return current;
+          const started = performance.now();
+          const first = await fetchResponse(requestSignal);
+          if (first.status !== 503) return first;
+          let detail;
+          try { detail = (await first.clone().json())?.detail; }
+          catch { return first; }
+          if (detail !== "identity_store_unavailable") return first;
+          // A paused metadata store can recover while the existing login stays valid.
+          // Keep one shared retry, honoring a short server-directed resume wait.
+          const retryAfter = first.headers.get("retry-after");
+          const retryAfterSeconds = retryAfter !== null && /^\d+$/.test(retryAfter) ? Number(retryAfter) : 0;
+          const delay = retryAfterSeconds > 0 && retryAfterSeconds <= 5
+            ? retryAfterSeconds * 1000
+            : Math.max(0, 2000 - (performance.now() - started));
+          if (delay > 0) await new Promise((resolve, reject) => {
+            requestSignal.throwIfAborted();
+            const abort = () => {
+              clearTimeout(timer);
+              requestSignal.removeEventListener("abort", abort);
+              reject(requestSignal.reason ?? new DOMException("Aborted", "AbortError"));
+            };
+            const timer = setTimeout(() => {
+              requestSignal.removeEventListener("abort", abort);
+              resolve();
+            }, delay);
+            requestSignal.addEventListener("abort", abort, {once: true});
+          });
+          requestSignal.throwIfAborted();
+          return fetchResponse(requestSignal);
         };
         response = (await pendingSessionRequest(this.pendingSessions, scope, loadSession, {signal})).clone();
       } else {
@@ -7318,6 +7450,29 @@ export function parseCompositionVersionSummary(value) {
     createdAt: timestamp(record.created_at, "composition version.created_at")};
 }
 
+function parseCatalogDefault(value) {
+  const record = object(value, "catalog default");
+  return {
+    key: boundedString(record.key, 80, "catalog default key"),
+    registered: boolean(record.registered, "catalog default registration"),
+    license: boundedString(record.license, 500, "source licence"),
+    rightsUrl: publicSourceUrl(record.rights_url, "source licence URL"),
+    sourceMatches: boolean(record.source_matches, "source licence binding")
+  };
+}
+
+export function parseCatalogSource(value) {
+  const r=object(value,"Catalog source"),url=boundedString(r.url,2048,"Catalog source URL");
+  const layerUrl=boundedString(r.layer_url,2048,"Catalog provider layer URL");
+  for(const address of [url,layerUrl]){
+    let p;try{p=new URL(address);}catch{contract("Invalid Catalog source URL");}
+    if(p.protocol!=="https:"||p.username||p.password||p.search||p.hash||p.port||/[%\\\s]/.test(address)||p.hostname==='storage.opengeo.tools'||/\.(localhost|local|internal)$/.test(p.hostname))contract("Unsafe Catalog source URL");
+  }
+  const key=boundedString(r.key,2048,"Catalog source identity"),providerKey=boundedString(r.provider_key,2048,"Catalog provider identity");
+  if(key!==url||providerKey!==new URL(url).origin||new URL(layerUrl).origin!==providerKey)contract("Catalog source identity mismatch");
+  return {key,url,layerUrl,providerKey,provider:boundedString(r.provider,300,"Catalog provider"),label:boundedString(r.label,300,"Catalog service"),kind:boundedString(r.kind,100,"Catalog source kind")};
+}
+
 export function parseDataset(value) {
   const record = object(value, "dataset");
   const currentVersionNumber = nullablePositiveInteger(
@@ -7348,7 +7503,9 @@ export function parseDataset(value) {
     spatialSearchAvailable: record.spatial_search_available == null ? null : boolean(record.spatial_search_available, "dataset.spatial_search_available"),
     preservationSummary: record.preservation_summary == null ? null : parsePreservationSummary(record.preservation_summary),
     sourceSpatialMetadata: record.source_spatial_metadata == null ? null : boundedObject(record.source_spatial_metadata, 65536, "dataset.source_spatial_metadata"),
+    catalogSource: record.catalog_source == null ? null : parseCatalogSource(record.catalog_source),
     catalogMatchCount: record.catalog_match_count == null ? null : nonNegativeInteger(record.catalog_match_count, "dataset.catalog_match_count"),
+    catalogDefault: record.catalog_default == null ? null : parseCatalogDefault(record.catalog_default),
     crs: nullableString(record.crs, "dataset.crs"),
     geometryType: nullableString(record.geometry_type, "dataset.geometry_type"),
     qualityResults: parseQualityResults(record.quality_results),
@@ -9076,49 +9233,6 @@ export function parsePublicDatasetDocumentPreview(value) {
   };
 }
 
-export function parsePublicMapArtifactPreview(value, organizationId) {
-  const record = boundedObject(value, 8_192, "public map Artifact preview");
-  exactKeys(record, ["schema_version", "resource_id", "resource_version_number", "map_version", "status", "artifact"], "public map Artifact preview");
-  if (record.schema_version !== "opengeo.public-map-artifact-preview.1.0.0") contract("Unsupported public map Artifact preview");
-  const status = oneOf(record.status, ["available", "unavailable"], "public map Artifact status");
-  let artifact = null;
-  if (status === "unavailable") {
-    if (record.artifact !== null) contract("Unavailable public map Artifact must omit its release");
-  } else {
-    const item = object(record.artifact, "public map Artifact");
-    exactKeys(item, ["artifact_id", "release_id", "version_number", "representation", "media_type", "size_bytes", "checksum_sha256", "preview_href", "license", "attribution"], "public map Artifact");
-    const representation = oneOf(item.representation, ["saved-map-image", "portable-map-html"], "public map Artifact representation");
-    const mediaType = oneOf(item.media_type, representation === "saved-map-image" ? ["image/png", "image/jpeg"] : ["text/html"], "public map Artifact media type");
-    const checksumSha256 = boundedString(item.checksum_sha256, 64, "public map Artifact checksum");
-    if (!/^[0-9a-f]{64}$/.test(checksumSha256)) contract("Invalid public map Artifact checksum");
-    artifact = {artifactId: uuid(item.artifact_id, "public Artifact id"), releaseId: uuid(item.release_id, "public Artifact release"),
-      versionNumber: positiveInteger(item.version_number, "public Artifact version"), representation, mediaType,
-      sizeBytes: integerBetween(item.size_bytes, 1, representation === "saved-map-image" ? 16 * 1024 * 1024 : 4 * 1024 * 1024, "public Artifact size"),
-      checksumSha256, previewHref: boundedString(item.preview_href, 300, "public Artifact preview path"),
-      license: oneOf(item.license, ["CC0-1.0", "CC-BY-4.0", "PDDL-1.0"], "public Artifact license"),
-      attribution: boundedString(item.attribution, 2_000, "public Artifact attribution")};
-    if (!artifact.attribution.trim()) contract("Public Artifact attribution is required");
-    publicMapArtifactPreviewUrl("/api", artifact, organizationId);
-  }
-  return {schemaVersion: record.schema_version, resourceId: uuid(record.resource_id, "public map Artifact resource"),
-    resourceVersionNumber: positiveInteger(record.resource_version_number, "public map Artifact resource version"),
-    mapVersion: positiveInteger(record.map_version, "public map Artifact map version"), status, artifact};
-}
-
-// Use the existing public Artifact routes, never a response-supplied origin or signed URL.
-export function publicMapArtifactPreviewUrl(baseUrl, artifact, organizationId) {
-  const organization = pathUuid(organizationId, "public Artifact organization");
-  const release = pathUuid(artifact.releaseId, "public Artifact release");
-  const suffix = artifact.representation === "saved-map-image" ? "image" : artifact.representation === "portable-map-html" ? "map" : null;
-  if (!suffix || artifact.previewHref !== `/public/organizations/${organization}/artifact-releases/${release}/${suffix}`) contract("Public Artifact preview path does not match its identity");
-  const base = typeof baseUrl === "string" ? baseUrl.replace(/\/$/, "") : "/api";
-  const result = `${base}${artifact.previewHref}`;
-  const url = new URL(result, globalThis.location?.origin ?? "https://studio.opengeo.tools");
-  if ((url.protocol !== "https:" && !(url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname)))
-    || url.username || url.password || url.search || url.hash) contract("Invalid public Artifact URL");
-  return result;
-}
-
 export function parsePublicMapPreview(value) {
   const record = boundedObject(value, 9_000_000, "public map preview");
   exactKeys(record, [
@@ -9405,6 +9519,8 @@ export function parseGovernedResource(value) {
     ...summary,
     ...(Object.hasOwn(record, "current_version_id")
       ? {currentVersionId: nullableUuid(record.current_version_id, "resource.current_version_id")} : {}),
+    ...(Object.hasOwn(record, "selected_version_id")
+      ? {selectedVersionId: nullableUuid(record.selected_version_id, "resource.selected_version_id")} : {}),
     mapSnapshot,
     metadataProfile: boundedString(record.metadata_profile, 100, "resource.metadata_profile"),
     metadataExtensions,
@@ -13266,7 +13382,8 @@ function parseExternalSourceConfiguration(value, sourceType) {
   if (sourceType === "wfs") {
     exactKeys(
       record,
-      ["version", "type_name", "geometry_name", "fields", "sort_by", "geometry_type", "page_size", "attribution"],
+      ["version", "type_name", "geometry_name", "fields", "sort_by", "geometry_type", "page_size", "attribution",
+        ...(Object.hasOwn(record, "output_format") ? ["output_format"] : [])],
       "WFS source configuration"
     );
     const fields = boundedSourceFields(record.fields, "WFS source.fields");
@@ -13277,6 +13394,8 @@ function parseExternalSourceConfiguration(value, sourceType) {
     }
     return {
       version: oneOf(record.version, ["2.0.0"], "WFS source.version"),
+      ...(Object.hasOwn(record, "output_format") ? {outputFormat: oneOf(record.output_format,
+        ["application/json", "application/gml+xml; version=3.2"], "WFS source.output_format")} : {}),
       typeName: ogcName(record.type_name, "WFS source.type_name"),
       geometryName,
       fields,
@@ -13467,6 +13586,8 @@ function serializeSourceDefinition(value) {
       url: source.url,
       version: source.version ?? "2.0.0",
       type_name: source.typeName,
+      ...(source.outputFormat !== undefined ? {output_format: oneOf(source.outputFormat,
+        ["application/json", "application/gml+xml; version=3.2"], "WFS source.outputFormat")} : {}),
       geometry_name: source.geometryName,
       fields: source.fields,
       sort_by: source.sortBy,
@@ -14786,6 +14907,11 @@ function featureGeometryType(value, label) {
 }
 
 function datasetQuery({
+  sourceUrl = null,
+  sortBy = null,
+  sortDesc = true,
+  includeUnregisteredDefaults = false,
+  defaultsOnly = false,
   bbox = null,
   placeUri = null,
   query = null,
@@ -14803,6 +14929,10 @@ function datasetQuery({
 } = {}) {
   const parameters = pageParameters(page);
   const values = {
+    source_url: sourceUrl === null ? null : boundedQuery(sourceUrl, 2048, "source folder"),
+    ...(sortBy === null ? {} : {sort_by: inputOneOf(sortBy,["name","type","source","modified"],"Catalog order"),sort_desc:String(boolean(sortDesc,"Catalog order direction"))}),
+    ...(includeUnregisteredDefaults ? {include_unregistered_defaults: "true"} : {}),
+    ...(defaultsOnly ? {defaults_only: "true"} : {}),
     bbox: serializeDatasetBbox(bbox),
     place_uri: placeUri === null ? null : boundedQuery(placeUri, 2048, "place identity"),
     query: boundedQuery(query, 200, "query"),
@@ -15325,7 +15455,11 @@ async function verifiedDiscoveryResponse(response,{jobId,expectedSize,expectedCh
 export function parseDatasetKnowledge(value, datasetId) {
   const record = object(value, "dataset metadata");
   if (uuid(record.dataset_id, "metadata dataset") !== datasetId.toLowerCase()) contract("metadata dataset identity is inconsistent");
-  return {datasetId:record.dataset_id,...parseKnowledgeRecord(record)};
+  const suggestionReviews = parseArray(record.suggestion_reviews ?? [], value => {
+    const review = object(value,"suggestion review");
+    return {index:nonNegativeInteger(review.index,"suggestion index"),decision:oneOf(review.decision,["accepted","rejected"],"review decision")};
+  }, "suggestion reviews");
+  return {datasetId:record.dataset_id,...(suggestionReviews.length?{suggestionReviews}:{}),...parseKnowledgeRecord(record)};
 }
 
 export function parseAuthoredKnowledge(value, kind, id) {
@@ -15370,4 +15504,26 @@ function parseCollectionSummary(value, {organizationId = null} = {}) {
       if (!["project", "publication"].includes(preview.kind)) contract("Invalid Collection preview kind");
       return {kind: preview.kind, title: string(preview.title, "Collection preview title")};
     }, "Collection preview").slice(0, 4)};
+}
+
+function parseSourceIntake(value, libraryId, runId) {
+  const row = object(value, "Source intake");
+  if (row.schema_version !== "opengeo.source-intake-run.1" || row.access_container_id !== libraryId || row.run_id !== runId
+    || !["queued", "running", "succeeded", "failed", "cancelled"].includes(row.state)) contract("Source intake identity changed");
+  uuid(row.organization_id, "intake account"); boolean(row.lease_expired, "intake lease expiration"); boolean(row.resumable, "intake resume capability"); timestamp(row.created_at, "intake creation");
+  object(row.result, "Intake result"); boolean(row.result.complete, "intake completeness");
+  if (row.result.schema_version !== "opengeo.source-intake-result.1" || !Array.isArray(row.result.items) || row.result.items.length < 1 || row.result.items.length > 50) contract("Invalid intake results");
+  const identities = new Set();
+  for (const item of row.result.items) {
+    object(item, "Intake item"); boundedString(item.register_id, 160, "register ID"); boundedString(item.input_id, 160, "input ID");
+    if (JSON.stringify(item.input_identity) !== JSON.stringify([runId, item.register_id, item.input_id])) contract("Intake input identity changed");
+    const identity = JSON.stringify(item.input_identity); if (identities.has(identity)) contract("Repeated intake input"); identities.add(identity);
+    if (!["pending", "awaiting_inspection", "awaiting_capture", "registered", "inspected", "captured", "unresolved"].includes(item.state)) contract("Invalid intake item state");
+    for (const key of ["dataset_id", "inspection_job_id", "capture_job_id", "capture_dataset_id", "capture_dataset_version_id", "capture_object_id"]) if (item[key] != null) uuid(item[key], key);
+  }
+  for (const key of ["operations", "worker_seconds", "provider_requests", "provider_bytes"]) {
+    if (!Number.isSafeInteger(row.usage?.[key]) || row.usage[key] < 0 || !Number.isSafeInteger(row.limits?.[key]) || row.usage[key] > row.limits[key]) contract("Invalid intake budget");
+  }
+  if (!Array.isArray(row.limitations) || row.limitations.length > 10 || !row.limitations.every(note => typeof note === "string" && note.length <= 1000)) contract("Invalid intake limitations");
+  return row;
 }

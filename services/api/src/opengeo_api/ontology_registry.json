@@ -1,0 +1,1704 @@
+{
+  "schemaVersion": "opengeo.resource-ontology.1.0.0",
+  "version": "1.0.0",
+  "vocabularyVersion": "draft-2026-12-14",
+  "entities": [
+    {
+      "term": "Dataset",
+      "definition": "A persistent logical data resource that may have versions, distributions, captures and presentations."
+    },
+    {
+      "term": "Layer",
+      "definition": "A persistent spatial presentation of a resource, reusable independently of an authored Project."
+    },
+    {
+      "term": "Style",
+      "definition": "Reusable visual rules, distinct from the resource, its data and access authority."
+    },
+    {
+      "term": "Source",
+      "definition": "An identified upstream evidence origin or connection; identity includes protocol-specific dataset/collection/layer selectors."
+    },
+    {
+      "term": "Data service",
+      "definition": "A query or delivery interface that can expose multiple logical resources or distributions."
+    },
+    {
+      "term": "Distribution",
+      "definition": "A particular representation or access mechanism, with its own format, access and reuse terms and custody."
+    },
+    {
+      "term": "Capture",
+      "definition": "A recorded retrieval of exact bytes or selected features, with source identity, selectors, time, checksum and completeness evidence."
+    },
+    {
+      "term": "Derived resource",
+      "definition": "An output related to exact input versions through documented transformations and parameters."
+    },
+    {
+      "term": "Project",
+      "definition": "An authored composition of Layers, Styles, view state and configuration; stored as app.maps."
+    },
+    {
+      "term": "Artifact",
+      "definition": "Compiled output of an authored resource and pinned dependencies; not interchangeable with its editable source."
+    },
+    {
+      "term": "Publication",
+      "definition": "Independent narrative or analytical work that may consume Layers or embed Artifacts."
+    },
+    {
+      "term": "Collection",
+      "definition": "An ordered account-scoped set of Project/Publication references; membership does not grant access to member content."
+    },
+    {
+      "term": "Data library / legacy access container",
+      "definition": "The authorized app.projects context used to group/link data and permissions; not automatically an authored Project, producer or service."
+    },
+    {
+      "term": "Location",
+      "definition": "A reusable geographic reference or tag; it is not a mandatory ownership/container hierarchy."
+    }
+  ],
+  "roles": [
+    {
+      "role": "producer",
+      "definition": "Party responsible for creating the source data; preserve evidence and historical responsibility."
+    },
+    {
+      "role": "publisher",
+      "definition": "Party releasing a dataset or edition; may differ from producer."
+    },
+    {
+      "role": "servingHost",
+      "definition": "Technical host supplying a response; hosting does not establish authorship or authority."
+    },
+    {
+      "role": "custodian",
+      "definition": "Party responsible for stewardship of a specified copy or resource."
+    },
+    {
+      "role": "creator",
+      "definition": "Agent that created the OpenGeo record or authored resource; not automatically the source producer."
+    },
+    {
+      "role": "owner",
+      "definition": "Current ownership/responsibility under the application model; separate from creation and access grants."
+    }
+  ],
+  "properties": [
+    {
+      "key": "source-identity",
+      "uri": "urn:opengeo:knowledge:source-identity",
+      "definition": "Protocol-aware dataset identity, including significant collection/layer/edition and semantic selectors.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "SourceIdentityValue 1.0.0: qualified endpoint/STAC/publisher selectors, explicit relation, source configuration revision, optional native Dataset edition, upstream edition identifier and data-service URI",
+      "cautions": [
+        "Titles and hostnames do not prove identity.",
+        "Do not strip meaningful query parameters or case-sensitive paths.",
+        "Only explicit curated relationships with recorded evidence drive identity reuse.",
+        "An upstream edition identifier does not pin bytes. Historical/edition-only bindings require explicit selection; they never silently reuse the current source."
+      ],
+      "status": "active"
+    },
+    {
+      "key": "title",
+      "uri": "http://purl.org/dc/terms/title",
+      "definition": "Original resource title with language; normalized/translated titles are additional claims.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Language-tagged text",
+      "cautions": [],
+      "status": "definition_only"
+    },
+    {
+      "key": "producer",
+      "uri": "urn:opengeo:knowledge:producer",
+      "definition": "Evidence-linked data producer role.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Agent identifier, name, role, evidence and validity period if known",
+      "cautions": [
+        "Do not infer from S3 custody, hostname or account."
+      ],
+      "status": "definition_only"
+    },
+    {
+      "key": "publisher",
+      "uri": "http://purl.org/dc/terms/publisher",
+      "definition": "Evidence-linked release/publishing role for the identified edition.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Agent identifier, name, role and edition context",
+      "cautions": [],
+      "status": "definition_only"
+    },
+    {
+      "key": "serving-host",
+      "uri": "urn:opengeo:knowledge:serving-host",
+      "definition": "Technical service/host observed supplying the response.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Credential-free origin/service URI",
+      "cautions": [
+        "Not a producer or licence assertion."
+      ],
+      "status": "definition_only"
+    },
+    {
+      "key": "custodian",
+      "uri": "urn:opengeo:knowledge:custodian",
+      "definition": "Party responsible for the specified resource or preserved copy.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Agent identifier, name and scope",
+      "cautions": [],
+      "status": "definition_only"
+    },
+    {
+      "key": "data-reference-period",
+      "uri": "http://purl.org/dc/terms/temporal",
+      "definition": "Time represented by the observations, survey, model or statistical values.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Instant/interval + calendar + source statement + precision",
+      "cautions": [
+        "Keep unknown dates unknown; retrieval/publication dates are different."
+      ],
+      "status": "definition_only"
+    },
+    {
+      "key": "published-at",
+      "uri": "urn:opengeo:knowledge:published-at",
+      "definition": "Source-reported release date for the identified edition.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Date/time with precision and evidence",
+      "cautions": [],
+      "status": "definition_only"
+    },
+    {
+      "key": "retrieved-at",
+      "uri": "urn:opengeo:knowledge:retrieved-at",
+      "definition": "Time the specified response was actually obtained.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "RFC3339 timestamp",
+      "cautions": [],
+      "status": "definition_only"
+    },
+    {
+      "key": "captured-at",
+      "uri": "urn:opengeo:knowledge:captured-at",
+      "definition": "Time exact data bytes or selected features were captured.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "RFC3339 timestamp linked to capture receipt",
+      "cautions": [],
+      "status": "definition_only"
+    },
+    {
+      "key": "spatial-coverage",
+      "uri": "http://purl.org/dc/terms/spatial",
+      "definition": "Documented actual coverage and its evidence/precision.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Geometry/bbox + CRS + coverage kind + evidence",
+      "cautions": [
+        "A search-envelope intersection is a candidate, not verified national coverage."
+      ],
+      "status": "definition_only"
+    },
+    {
+      "key": "query-selection",
+      "uri": "urn:opengeo:knowledge:query-selection",
+      "definition": "Exact spatial, temporal and attribute selection used for retrieval.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Parent identity/version, predicates, area, CRS, fields and format",
+      "cautions": [
+        "Selection window is not an impact or concession boundary."
+      ],
+      "status": "definition_only"
+    },
+    {
+      "key": "horizontal-reference-system",
+      "uri": "urn:opengeo:knowledge:horizontal-reference-system",
+      "definition": "Horizontal CRS, axis order and any transformation.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Authority/code or WKT + axis order + method",
+      "cautions": [
+        "Do not infer datum from decimal coordinates alone."
+      ],
+      "status": "definition_only"
+    },
+    {
+      "key": "vertical-reference-system",
+      "uri": "urn:opengeo:knowledge:vertical-reference-system",
+      "definition": "Vertical datum, height type, unit and survey tie.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Datum/reference, surface/bare-earth/bathymetric meaning, unit, tie status",
+      "cautions": [
+        "A generic metres-above-sea-level label does not establish a datum tie."
+      ],
+      "status": "definition_only"
+    },
+    {
+      "key": "spatial-resolution",
+      "uri": "urn:opengeo:knowledge:spatial-resolution",
+      "definition": "Grid spacing or other documented spatial resolution.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Quantity, unit, axis, reference latitude if relevant and source",
+      "cautions": [
+        "Pixel spacing is not positional accuracy."
+      ],
+      "status": "definition_only"
+    },
+    {
+      "key": "source-scale",
+      "uri": "urn:opengeo:knowledge:source-scale",
+      "definition": "Source compilation/publication scale and its documented meaning.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Representative fraction or explicit source statement",
+      "cautions": [
+        "Do not infer measurement accuracy or reuse scale from display zoom."
+      ],
+      "status": "definition_only"
+    },
+    {
+      "key": "geometry-meaning",
+      "uri": "urn:opengeo:knowledge:geometry-meaning",
+      "definition": "What a feature geometry represents and the known limits of that interpretation.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Feature role + source statement + uncertainty",
+      "cautions": [
+        "Keep concession, physical footprint, query extent, flood extent and exposure separate."
+      ],
+      "status": "definition_only"
+    },
+    {
+      "key": "licence",
+      "uri": "http://purl.org/dc/terms/license",
+      "definition": "Exact reuse licence or terms statement for the specified distribution.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Licence URI/text reference, version, applicability and evidence",
+      "cautions": [
+        "Open, publicly accessible, blank terms and a named licence are different states."
+      ],
+      "status": "definition_only"
+    },
+    {
+      "key": "access-rights",
+      "uri": "http://purl.org/dc/terms/accessRights",
+      "definition": "Documented access conditions, distinct from reuse licence and live authorization.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Terms/policy reference and stated conditions",
+      "cautions": [],
+      "status": "definition_only"
+    },
+    {
+      "key": "sensitivity",
+      "uri": "urn:opengeo:knowledge:sensitivity",
+      "definition": "Descriptive information sensitivity at the applicable scope.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Existing controlled sensitivity values and evidence",
+      "cautions": [
+        "Metadata does not grant or revoke access."
+      ],
+      "status": "definition_only"
+    },
+    {
+      "key": "custody",
+      "uri": "urn:opengeo:knowledge:custody",
+      "definition": "Relationship between OpenGeo storage and the specified data representation.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "referenced | hosted | cached | mirrored | derived | locally_created | null",
+      "cautions": [
+        "Inspection does not turn a reference into a preserved copy."
+      ],
+      "status": "definition_only"
+    },
+    {
+      "key": "completeness",
+      "uri": "urn:opengeo:knowledge:completeness",
+      "definition": "What the retrieval covered and how it was reconciled.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Provider count, observed count, ID/page reconciliation, transfer-limit flags, errors and status",
+      "cautions": [
+        "Provider-reported count is not independently checked completeness."
+      ],
+      "status": "definition_only"
+    },
+    {
+      "key": "byte-identity",
+      "uri": "urn:opengeo:knowledge:byte-identity",
+      "definition": "Checksum of exact verified bytes with the object/version identity.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Algorithm, digest, byte length, object/version and verification method/time",
+      "cautions": [
+        "A metadata checksum is not a feature-data checksum."
+      ],
+      "status": "definition_only"
+    },
+    {
+      "key": "es-theme",
+      "uri": "urn:opengeo:knowledge:es-theme",
+      "definition": "Evidence-linked content concept from the versioned E&S vocabulary.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "conceptId + vocabularyVersion",
+      "cautions": [
+        "Not sensitivity, project fitness, impact severity or standards applicability."
+      ],
+      "status": "active"
+    },
+    {
+      "key": "potential-use",
+      "uri": "urn:opengeo:knowledge:potential-use",
+      "definition": "Qualified discovery suggestion about how the resource might contribute to analysis.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "conceptId + vocabularyVersion + qualification",
+      "cautions": [
+        "Content and analytical use are different claims."
+      ],
+      "status": "active"
+    },
+    {
+      "key": "attribute-schema",
+      "uri": "urn:opengeo:knowledge:attribute-schema",
+      "definition": "Observed source fields plus bounded semantic annotations for the identified schema edition.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "AttributeSchemaProfile draft below, or exact retained schema reference",
+      "cautions": [],
+      "status": "active"
+    },
+    {
+      "key": "review-decision",
+      "uri": "urn:opengeo:knowledge:review-decision",
+      "definition": "Durable human acceptance/rejection of an identified suggestion and its evidence basis.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Decision + target claim fingerprint + evidence revision + actor/time + optional rationale",
+      "cautions": [
+        "Do not add unsupported reviewStatus keys to assertions.",
+        "Rejection suppresses an unchanged suggestion, not newly supported evidence forever."
+      ],
+      "status": "active"
+    },
+    {
+      "key": "project-fitness",
+      "uri": "urn:opengeo:knowledge:project-fitness",
+      "definition": "Study-specific assessment of whether an exact resource version supports an explicit question.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Selected version, question, area, period, criteria, findings, evidence gaps and reviewer",
+      "cautions": [
+        "Never infer impact findings or fitness from a theme or use tag."
+      ],
+      "status": "definition_only"
+    },
+    {
+      "key": "reproducibility",
+      "uri": "urn:opengeo:knowledge:reproducibility",
+      "definition": "Whether exact dependencies can be recovered, including live/unpinned dependencies.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Exact input versions/objects/hashes, methods, parameters and unresolved live references",
+      "cautions": [],
+      "status": "definition_only"
+    },
+    {
+      "key": "derivation",
+      "uri": "http://www.w3.org/ns/prov#wasDerivedFrom",
+      "definition": "Documented transformation from exact inputs to output.",
+      "subjects": [
+        "resource",
+        "distribution"
+      ],
+      "cardinality": "many",
+      "valueProfile": "Input identities/versions + method/tool version + parameters + output checksum + time",
+      "cautions": [],
+      "status": "definition_only"
+    }
+  ],
+  "concepts": [
+    {
+      "id": "biodiversity",
+      "uri": "urn:opengeo:es-theme:biodiversity",
+      "kind": "theme",
+      "labels": {
+        "en": "Biodiversity and habitats"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Biological diversity, species, ecological habitats and documented conservation designations.",
+      "scopeNote": "Content classification does not establish project fitness, impact or access rights.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "habitats",
+      "uri": "urn:opengeo:es-theme:biodiversity.habitats",
+      "kind": "theme",
+      "labels": {
+        "en": "Habitats and ecosystems"
+      },
+      "aliases": {
+        "en": [
+          "habitat types"
+        ]
+      },
+      "definition": "Habitats and ecosystems. Mapped or described ecological habitat/ecosystem classes.",
+      "scopeNote": "Mapped or described ecological habitat/ecosystem classes.",
+      "broader": "urn:opengeo:es-theme:biodiversity",
+      "status": "active",
+      "notation": "biodiversity.habitats"
+    },
+    {
+      "id": "species",
+      "uri": "urn:opengeo:es-theme:biodiversity.species",
+      "kind": "theme",
+      "labels": {
+        "en": "Species observations and distributions"
+      },
+      "aliases": {
+        "en": [
+          "species records"
+        ]
+      },
+      "definition": "Species observations and distributions. Keep observation, modeled range, survey effort and absence distinct in record metadata.",
+      "scopeNote": "Keep observation, modeled range, survey effort and absence distinct in record metadata.",
+      "broader": "urn:opengeo:es-theme:biodiversity",
+      "status": "active",
+      "notation": "biodiversity.species"
+    },
+    {
+      "id": "protected-areas",
+      "uri": "urn:opengeo:es-theme:biodiversity.protected-areas",
+      "kind": "theme",
+      "labels": {
+        "en": "Protected areas"
+      },
+      "aliases": {
+        "en": [
+          "protected sites"
+        ]
+      },
+      "definition": "Protected areas. Preserve the designation, legal/status source and date; not synonymous with KBAs.",
+      "scopeNote": "Preserve the designation, legal/status source and date; not synonymous with KBAs.",
+      "broader": "urn:opengeo:es-theme:biodiversity",
+      "status": "active",
+      "notation": "biodiversity.protected-areas"
+    },
+    {
+      "id": "key-biodiversity-areas",
+      "uri": "urn:opengeo:es-theme:biodiversity.key-biodiversity-areas",
+      "kind": "theme",
+      "labels": {
+        "en": "Key Biodiversity Areas"
+      },
+      "aliases": {
+        "en": [
+          "KBA",
+          "KBAs"
+        ]
+      },
+      "definition": "Key Biodiversity Areas. Use only where the source identifies this designation; not equivalent to legally protected areas.",
+      "scopeNote": "Use only where the source identifies this designation; not equivalent to legally protected areas.",
+      "broader": "urn:opengeo:es-theme:biodiversity",
+      "status": "active",
+      "notation": "biodiversity.key-biodiversity-areas"
+    },
+    {
+      "id": "ecosystem-services",
+      "uri": "urn:opengeo:es-theme:ecosystem-services",
+      "kind": "theme",
+      "labels": {
+        "en": "Ecosystem services"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Documented or modelled benefits people obtain from ecosystems and evidence of resource use or dependence.",
+      "scopeNote": "Content classification does not establish project fitness, impact or access rights.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "provisioning-services",
+      "uri": "urn:opengeo:es-theme:ecosystem-services.provisioning-services",
+      "kind": "theme",
+      "labels": {
+        "en": "Provisioning services"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Provisioning services. Evidence about benefits such as water, food, fuel or other materials, including users/dependence where documented.",
+      "scopeNote": "Evidence about benefits such as water, food, fuel or other materials, including users/dependence where documented.",
+      "broader": "urn:opengeo:es-theme:ecosystem-services",
+      "status": "active",
+      "notation": "ecosystem-services.provisioning-services"
+    },
+    {
+      "id": "regulating-services",
+      "uri": "urn:opengeo:es-theme:ecosystem-services.regulating-services",
+      "kind": "theme",
+      "labels": {
+        "en": "Regulating services"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Regulating services. Evidence or models of benefits such as flood regulation, carbon regulation or erosion control.",
+      "scopeNote": "Evidence or models of benefits such as flood regulation, carbon regulation or erosion control.",
+      "broader": "urn:opengeo:es-theme:ecosystem-services",
+      "status": "active",
+      "notation": "ecosystem-services.regulating-services"
+    },
+    {
+      "id": "cultural-services",
+      "uri": "urn:opengeo:es-theme:ecosystem-services.cultural-services",
+      "kind": "theme",
+      "labels": {
+        "en": "Cultural ecosystem services"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Cultural ecosystem services. Documented cultural, recreational or spiritual relationships with ecosystems.",
+      "scopeNote": "Documented cultural, recreational or spiritual relationships with ecosystems.",
+      "broader": "urn:opengeo:es-theme:ecosystem-services",
+      "status": "active",
+      "notation": "ecosystem-services.cultural-services"
+    },
+    {
+      "id": "resource-use-and-dependence",
+      "uri": "urn:opengeo:es-theme:ecosystem-services.resource-use-and-dependence",
+      "kind": "theme",
+      "labels": {
+        "en": "Natural-resource use and dependence"
+      },
+      "aliases": {
+        "en": [
+          "resource dependence"
+        ]
+      },
+      "definition": "Natural-resource use and dependence. Observed/reported use and dependence; land-cover presence alone is insufficient.",
+      "scopeNote": "Observed/reported use and dependence; land-cover presence alone is insufficient.",
+      "broader": "urn:opengeo:es-theme:ecosystem-services",
+      "status": "active",
+      "notation": "ecosystem-services.resource-use-and-dependence"
+    },
+    {
+      "id": "land-use-and-tenure",
+      "uri": "urn:opengeo:es-theme:land-use-and-tenure",
+      "kind": "theme",
+      "labels": {
+        "en": "Land use and tenure"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Physical land cover, documented land use, planning allocations, parcels and tenure or acquisition records.",
+      "scopeNote": "Content classification does not establish project fitness, impact or access rights.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "land-cover",
+      "uri": "urn:opengeo:es-theme:land-use-and-tenure.land-cover",
+      "kind": "theme",
+      "labels": {
+        "en": "Land cover"
+      },
+      "aliases": {
+        "en": [
+          "landcover"
+        ]
+      },
+      "definition": "Land cover. Observed/classified physical surface cover; distinct from legal land use and ecosystem-service benefits.",
+      "scopeNote": "Observed/classified physical surface cover; distinct from legal land use and ecosystem-service benefits.",
+      "broader": "urn:opengeo:es-theme:land-use-and-tenure",
+      "status": "active",
+      "notation": "land-use-and-tenure.land-cover"
+    },
+    {
+      "id": "land-use-and-concessions",
+      "uri": "urn:opengeo:es-theme:land-use-and-tenure.land-use-and-concessions",
+      "kind": "theme",
+      "labels": {
+        "en": "Land use and concessions"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Land use and concessions. Keep observed use, planning allocation and licensed/concession extent distinct.",
+      "scopeNote": "Keep observed use, planning allocation and licensed/concession extent distinct.",
+      "broader": "urn:opengeo:es-theme:land-use-and-tenure",
+      "status": "active",
+      "notation": "land-use-and-tenure.land-use-and-concessions"
+    },
+    {
+      "id": "parcels-and-tenure",
+      "uri": "urn:opengeo:es-theme:land-use-and-tenure.parcels-and-tenure",
+      "kind": "theme",
+      "labels": {
+        "en": "Parcels and tenure"
+      },
+      "aliases": {
+        "en": [
+          "cadastre",
+          "cadastral parcels"
+        ]
+      },
+      "definition": "Parcels and tenure. A parcel boundary does not establish ownership, occupancy or customary rights; preserve source meaning.",
+      "scopeNote": "A parcel boundary does not establish ownership, occupancy or customary rights; preserve source meaning.",
+      "broader": "urn:opengeo:es-theme:land-use-and-tenure",
+      "status": "active",
+      "notation": "land-use-and-tenure.parcels-and-tenure"
+    },
+    {
+      "id": "acquisition-and-displacement-records",
+      "uri": "urn:opengeo:es-theme:land-use-and-tenure.acquisition-and-displacement-records",
+      "kind": "theme",
+      "labels": {
+        "en": "Land acquisition and displacement records"
+      },
+      "aliases": {
+        "en": [
+          "resettlement records"
+        ]
+      },
+      "definition": "Land acquisition and displacement records. Actual documented acquisition/displacement/relocation records; never inferred from building footprints.",
+      "scopeNote": "Actual documented acquisition/displacement/relocation records; never inferred from building footprints.",
+      "broader": "urn:opengeo:es-theme:land-use-and-tenure",
+      "status": "active",
+      "notation": "land-use-and-tenure.acquisition-and-displacement-records"
+    },
+    {
+      "id": "population-and-settlements",
+      "uri": "urn:opengeo:es-theme:population-and-settlements",
+      "kind": "theme",
+      "labels": {
+        "en": "Population and settlements"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Population observations or estimates, physical buildings and mapped settlement extents.",
+      "scopeNote": "Content classification does not establish project fitness, impact or access rights.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "population-and-demography",
+      "uri": "urn:opengeo:es-theme:population-and-settlements.population-and-demography",
+      "kind": "theme",
+      "labels": {
+        "en": "Population and demography"
+      },
+      "aliases": {
+        "en": [
+          "demographics"
+        ]
+      },
+      "definition": "Population and demography. Preserve measured versus modeled population, reference year, unit and disaggregation.",
+      "scopeNote": "Preserve measured versus modeled population, reference year, unit and disaggregation.",
+      "broader": "urn:opengeo:es-theme:population-and-settlements",
+      "status": "active",
+      "notation": "population-and-settlements.population-and-demography"
+    },
+    {
+      "id": "building-footprints",
+      "uri": "urn:opengeo:es-theme:population-and-settlements.building-footprints",
+      "kind": "theme",
+      "labels": {
+        "en": "Building footprints"
+      },
+      "aliases": {
+        "en": [
+          "building outlines"
+        ]
+      },
+      "definition": "Building footprints. Physical structures; occupancy, households and residence are not implied.",
+      "scopeNote": "Physical structures; occupancy, households and residence are not implied.",
+      "broader": "urn:opengeo:es-theme:population-and-settlements",
+      "status": "active",
+      "notation": "population-and-settlements.building-footprints"
+    },
+    {
+      "id": "settlement-extents",
+      "uri": "urn:opengeo:es-theme:population-and-settlements.settlement-extents",
+      "kind": "theme",
+      "labels": {
+        "en": "Settlement extents"
+      },
+      "aliases": {
+        "en": [
+          "settlement boundaries"
+        ]
+      },
+      "definition": "Settlement extents. Preserve whether administrative, observed built-up or modeled settlement extent.",
+      "scopeNote": "Preserve whether administrative, observed built-up or modeled settlement extent.",
+      "broader": "urn:opengeo:es-theme:population-and-settlements",
+      "status": "active",
+      "notation": "population-and-settlements.settlement-extents"
+    },
+    {
+      "id": "livelihoods-and-economy",
+      "uri": "urn:opengeo:es-theme:livelihoods-and-economy",
+      "kind": "theme",
+      "labels": {
+        "en": "Livelihoods and economic conditions"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Evidence about economic conditions, production, employment and livelihood activities.",
+      "scopeNote": "Content classification does not establish project fitness, impact or access rights.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "income-and-employment",
+      "uri": "urn:opengeo:es-theme:livelihoods-and-economy.income-and-employment",
+      "kind": "theme",
+      "labels": {
+        "en": "Income and employment"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Income and employment. Keep variable, denominator, reference period and geographic unit.",
+      "scopeNote": "Keep variable, denominator, reference period and geographic unit.",
+      "broader": "urn:opengeo:es-theme:livelihoods-and-economy",
+      "status": "active",
+      "notation": "livelihoods-and-economy.income-and-employment"
+    },
+    {
+      "id": "agriculture-and-pastoralism",
+      "uri": "urn:opengeo:es-theme:livelihoods-and-economy.agriculture-and-pastoralism",
+      "kind": "theme",
+      "labels": {
+        "en": "Agriculture and pastoralism"
+      },
+      "aliases": {
+        "en": [
+          "farming"
+        ]
+      },
+      "definition": "Agriculture and pastoralism. Differentiate mapped production/land use from household livelihood dependence.",
+      "scopeNote": "Differentiate mapped production/land use from household livelihood dependence.",
+      "broader": "urn:opengeo:es-theme:livelihoods-and-economy",
+      "status": "active",
+      "notation": "livelihoods-and-economy.agriculture-and-pastoralism"
+    },
+    {
+      "id": "fisheries-and-aquatic-livelihoods",
+      "uri": "urn:opengeo:es-theme:livelihoods-and-economy.fisheries-and-aquatic-livelihoods",
+      "kind": "theme",
+      "labels": {
+        "en": "Fisheries and aquatic livelihoods"
+      },
+      "aliases": {
+        "en": [
+          "fishing livelihoods"
+        ]
+      },
+      "definition": "Fisheries and aquatic livelihoods. Differentiate ecological fish occurrence from economic/resource-use evidence.",
+      "scopeNote": "Differentiate ecological fish occurrence from economic/resource-use evidence.",
+      "broader": "urn:opengeo:es-theme:livelihoods-and-economy",
+      "status": "active",
+      "notation": "livelihoods-and-economy.fisheries-and-aquatic-livelihoods"
+    },
+    {
+      "id": "poverty-and-economic-indicators",
+      "uri": "urn:opengeo:es-theme:livelihoods-and-economy.poverty-and-economic-indicators",
+      "kind": "theme",
+      "labels": {
+        "en": "Poverty and economic indicators"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Poverty and economic indicators. Indicators retain definition, scale and year; do not label individual people from area averages.",
+      "scopeNote": "Indicators retain definition, scale and year; do not label individual people from area averages.",
+      "broader": "urn:opengeo:es-theme:livelihoods-and-economy",
+      "status": "active",
+      "notation": "livelihoods-and-economy.poverty-and-economic-indicators"
+    },
+    {
+      "id": "infrastructure-access-and-services",
+      "uri": "urn:opengeo:es-theme:infrastructure-access-and-services",
+      "kind": "theme",
+      "labels": {
+        "en": "Infrastructure, access and services"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Transport, utilities, facilities and documented or modelled access to services.",
+      "scopeNote": "Content classification does not establish project fitness, impact or access rights.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "transport-networks",
+      "uri": "urn:opengeo:es-theme:infrastructure-access-and-services.transport-networks",
+      "kind": "theme",
+      "labels": {
+        "en": "Transport networks"
+      },
+      "aliases": {
+        "en": [
+          "road networks",
+          "trail networks"
+        ]
+      },
+      "definition": "Transport networks. Record routability, direction, mode and restrictions where known.",
+      "scopeNote": "Record routability, direction, mode and restrictions where known.",
+      "broader": "urn:opengeo:es-theme:infrastructure-access-and-services",
+      "status": "active",
+      "notation": "infrastructure-access-and-services.transport-networks"
+    },
+    {
+      "id": "social-and-market-facilities",
+      "uri": "urn:opengeo:es-theme:infrastructure-access-and-services.social-and-market-facilities",
+      "kind": "theme",
+      "labels": {
+        "en": "Social services and market facilities"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Social services and market facilities. Facilities such as schools, health facilities and markets; presence does not prove capacity, quality or accessibility.",
+      "scopeNote": "Facilities such as schools, health facilities and markets; presence does not prove capacity, quality or accessibility.",
+      "broader": "urn:opengeo:es-theme:infrastructure-access-and-services",
+      "status": "active",
+      "notation": "infrastructure-access-and-services.social-and-market-facilities"
+    },
+    {
+      "id": "utilities",
+      "uri": "urn:opengeo:es-theme:infrastructure-access-and-services.utilities",
+      "kind": "theme",
+      "labels": {
+        "en": "Utilities and service networks"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Utilities and service networks. Energy, water, sanitation and communications infrastructure, with service status if documented.",
+      "scopeNote": "Energy, water, sanitation and communications infrastructure, with service status if documented.",
+      "broader": "urn:opengeo:es-theme:infrastructure-access-and-services",
+      "status": "active",
+      "notation": "infrastructure-access-and-services.utilities"
+    },
+    {
+      "id": "accessibility-indicators",
+      "uri": "urn:opengeo:es-theme:infrastructure-access-and-services.accessibility-indicators",
+      "kind": "theme",
+      "labels": {
+        "en": "Accessibility and travel-time indicators"
+      },
+      "aliases": {
+        "en": [
+          "travel time"
+        ]
+      },
+      "definition": "Accessibility and travel-time indicators. Derived accessibility must retain transport mode, assumptions, network/version and destinations.",
+      "scopeNote": "Derived accessibility must retain transport mode, assumptions, network/version and destinations.",
+      "broader": "urn:opengeo:es-theme:infrastructure-access-and-services",
+      "status": "active",
+      "notation": "infrastructure-access-and-services.accessibility-indicators"
+    },
+    {
+      "id": "community-health-and-safety",
+      "uri": "urn:opengeo:es-theme:community-health-and-safety",
+      "kind": "theme",
+      "labels": {
+        "en": "Community health and safety"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Population health, traffic incidents, documented receptors and emergency capacity.",
+      "scopeNote": "Content classification does not establish project fitness, impact or access rights.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "health-indicators",
+      "uri": "urn:opengeo:es-theme:community-health-and-safety.health-indicators",
+      "kind": "theme",
+      "labels": {
+        "en": "Health indicators"
+      },
+      "aliases": {
+        "en": [
+          "public health indicators"
+        ]
+      },
+      "definition": "Health indicators. Preserve population, reference period and aggregation; no individual health inference.",
+      "scopeNote": "Preserve population, reference period and aggregation; no individual health inference.",
+      "broader": "urn:opengeo:es-theme:community-health-and-safety",
+      "status": "active",
+      "notation": "community-health-and-safety.health-indicators"
+    },
+    {
+      "id": "traffic-and-accidents",
+      "uri": "urn:opengeo:es-theme:community-health-and-safety.traffic-and-accidents",
+      "kind": "theme",
+      "labels": {
+        "en": "Traffic and accident records"
+      },
+      "aliases": {
+        "en": [
+          "road crashes"
+        ]
+      },
+      "definition": "Traffic and accident records. Observed traffic/accidents; distinguish incident records from modeled risk.",
+      "scopeNote": "Observed traffic/accidents; distinguish incident records from modeled risk.",
+      "broader": "urn:opengeo:es-theme:community-health-and-safety",
+      "status": "active",
+      "notation": "community-health-and-safety.traffic-and-accidents"
+    },
+    {
+      "id": "sensitive-receptors",
+      "uri": "urn:opengeo:es-theme:community-health-and-safety.sensitive-receptors",
+      "kind": "theme",
+      "labels": {
+        "en": "Sensitive receptor records"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Sensitive receptor records. Use documented receptor types/locations; facility data can be a candidate input without asserting exposure.",
+      "scopeNote": "Use documented receptor types/locations; facility data can be a candidate input without asserting exposure.",
+      "broader": "urn:opengeo:es-theme:community-health-and-safety",
+      "status": "active",
+      "notation": "community-health-and-safety.sensitive-receptors"
+    },
+    {
+      "id": "emergency-capacity",
+      "uri": "urn:opengeo:es-theme:community-health-and-safety.emergency-capacity",
+      "kind": "theme",
+      "labels": {
+        "en": "Emergency facilities and capacity"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Emergency facilities and capacity. Location alone does not establish operational capacity or response time.",
+      "scopeNote": "Location alone does not establish operational capacity or response time.",
+      "broader": "urn:opengeo:es-theme:community-health-and-safety",
+      "status": "active",
+      "notation": "community-health-and-safety.emergency-capacity"
+    },
+    {
+      "id": "communities-culture-and-heritage",
+      "uri": "urn:opengeo:es-theme:communities-culture-and-heritage",
+      "kind": "theme",
+      "labels": {
+        "en": "Communities, culture and heritage"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Documented community territories, cultural heritage and language or community context.",
+      "scopeNote": "Content classification does not establish project fitness, impact or access rights.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "indigenous-and-community-territories",
+      "uri": "urn:opengeo:es-theme:communities-culture-and-heritage.indigenous-and-community-territories",
+      "kind": "theme",
+      "labels": {
+        "en": "Indigenous and community territories"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Indigenous and community territories. Retain the source's identification/recognition basis and access sensitivity; do not infer status from language or location alone.",
+      "scopeNote": "Retain the source's identification/recognition basis and access sensitivity; do not infer status from language or location alone.",
+      "broader": "urn:opengeo:es-theme:communities-culture-and-heritage",
+      "status": "active",
+      "notation": "communities-culture-and-heritage.indigenous-and-community-territories"
+    },
+    {
+      "id": "cultural-heritage",
+      "uri": "urn:opengeo:es-theme:communities-culture-and-heritage.cultural-heritage",
+      "kind": "theme",
+      "labels": {
+        "en": "Cultural heritage"
+      },
+      "aliases": {
+        "en": [
+          "heritage sites"
+        ]
+      },
+      "definition": "Cultural heritage. Preserve tangible/intangible type, designation and confidentiality.",
+      "scopeNote": "Preserve tangible/intangible type, designation and confidentiality.",
+      "broader": "urn:opengeo:es-theme:communities-culture-and-heritage",
+      "status": "active",
+      "notation": "communities-culture-and-heritage.cultural-heritage"
+    },
+    {
+      "id": "language-and-community-context",
+      "uri": "urn:opengeo:es-theme:communities-culture-and-heritage.language-and-community-context",
+      "kind": "theme",
+      "labels": {
+        "en": "Language and community context"
+      },
+      "aliases": {
+        "en": [
+          "ethnolinguistic context"
+        ]
+      },
+      "definition": "Language and community context. Contextual population/group information; not a proxy for legal Indigenous status, consent or tenure.",
+      "scopeNote": "Contextual population/group information; not a proxy for legal Indigenous status, consent or tenure.",
+      "broader": "urn:opengeo:es-theme:communities-culture-and-heritage",
+      "status": "active",
+      "notation": "communities-culture-and-heritage.language-and-community-context"
+    },
+    {
+      "id": "water-and-catchments",
+      "uri": "urn:opengeo:es-theme:water-and-catchments",
+      "kind": "theme",
+      "labels": {
+        "en": "Water and catchments"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Hydrography, catchments, surface water, groundwater and water quality observations or models.",
+      "scopeNote": "Content classification does not establish project fitness, impact or access rights.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "hydrography-and-catchments",
+      "uri": "urn:opengeo:es-theme:water-and-catchments.hydrography-and-catchments",
+      "kind": "theme",
+      "labels": {
+        "en": "Hydrography and catchments"
+      },
+      "aliases": {
+        "en": [
+          "river networks",
+          "watersheds",
+          "drainage basins"
+        ]
+      },
+      "definition": "Hydrography and catchments. Preserve basin level and whether delineation is modeled or official; stream lines do not establish flow.",
+      "scopeNote": "Preserve basin level and whether delineation is modeled or official; stream lines do not establish flow.",
+      "broader": "urn:opengeo:es-theme:water-and-catchments",
+      "status": "active",
+      "notation": "water-and-catchments.hydrography-and-catchments"
+    },
+    {
+      "id": "surface-water-and-flows",
+      "uri": "urn:opengeo:es-theme:water-and-catchments.surface-water-and-flows",
+      "kind": "theme",
+      "labels": {
+        "en": "Surface water and flows"
+      },
+      "aliases": {
+        "en": [
+          "streamflow"
+        ]
+      },
+      "definition": "Surface water and flows. Keep water extent, level, discharge and season distinct.",
+      "scopeNote": "Keep water extent, level, discharge and season distinct.",
+      "broader": "urn:opengeo:es-theme:water-and-catchments",
+      "status": "active",
+      "notation": "water-and-catchments.surface-water-and-flows"
+    },
+    {
+      "id": "groundwater",
+      "uri": "urn:opengeo:es-theme:water-and-catchments.groundwater",
+      "kind": "theme",
+      "labels": {
+        "en": "Groundwater"
+      },
+      "aliases": {
+        "en": [
+          "aquifers"
+        ]
+      },
+      "definition": "Groundwater. Preserve observed wells versus modeled aquifer properties.",
+      "scopeNote": "Preserve observed wells versus modeled aquifer properties.",
+      "broader": "urn:opengeo:es-theme:water-and-catchments",
+      "status": "active",
+      "notation": "water-and-catchments.groundwater"
+    },
+    {
+      "id": "water-quality",
+      "uri": "urn:opengeo:es-theme:water-and-catchments.water-quality",
+      "kind": "theme",
+      "labels": {
+        "en": "Water quality"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Water quality. Measurements retain parameter, unit, sampling date, method and locations.",
+      "scopeNote": "Measurements retain parameter, unit, sampling date, method and locations.",
+      "broader": "urn:opengeo:es-theme:water-and-catchments",
+      "status": "active",
+      "notation": "water-and-catchments.water-quality"
+    },
+    {
+      "id": "pollution-and-waste",
+      "uri": "urn:opengeo:es-theme:pollution-and-waste",
+      "kind": "theme",
+      "labels": {
+        "en": "Air, noise, pollution and waste"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Emissions, environmental pollution, contamination and waste generation or handling.",
+      "scopeNote": "Content classification does not establish project fitness, impact or access rights.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "air-quality-and-emissions",
+      "uri": "urn:opengeo:es-theme:pollution-and-waste.air-quality-and-emissions",
+      "kind": "theme",
+      "labels": {
+        "en": "Air quality and emissions"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Air quality and emissions. Emission sources, measured concentrations and modeled ambient concentrations are distinct.",
+      "scopeNote": "Emission sources, measured concentrations and modeled ambient concentrations are distinct.",
+      "broader": "urn:opengeo:es-theme:pollution-and-waste",
+      "status": "active",
+      "notation": "pollution-and-waste.air-quality-and-emissions"
+    },
+    {
+      "id": "noise-and-vibration",
+      "uri": "urn:opengeo:es-theme:pollution-and-waste.noise-and-vibration",
+      "kind": "theme",
+      "labels": {
+        "en": "Noise and vibration"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Noise and vibration. Measurements/models retain period, metric, unit and source.",
+      "scopeNote": "Measurements/models retain period, metric, unit and source.",
+      "broader": "urn:opengeo:es-theme:pollution-and-waste",
+      "status": "active",
+      "notation": "pollution-and-waste.noise-and-vibration"
+    },
+    {
+      "id": "contamination",
+      "uri": "urn:opengeo:es-theme:pollution-and-waste.contamination",
+      "kind": "theme",
+      "labels": {
+        "en": "Contamination and polluted sites"
+      },
+      "aliases": {
+        "en": [
+          "contaminated sites"
+        ]
+      },
+      "definition": "Contamination and polluted sites. Preserve measured, suspected, modeled and officially designated status.",
+      "scopeNote": "Preserve measured, suspected, modeled and officially designated status.",
+      "broader": "urn:opengeo:es-theme:pollution-and-waste",
+      "status": "active",
+      "notation": "pollution-and-waste.contamination"
+    },
+    {
+      "id": "waste",
+      "uri": "urn:opengeo:es-theme:pollution-and-waste.waste",
+      "kind": "theme",
+      "labels": {
+        "en": "Waste facilities and flows"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Waste facilities and flows. Differentiate permitted facility, actual operation and waste generation/handling data.",
+      "scopeNote": "Differentiate permitted facility, actual operation and waste generation/handling data.",
+      "broader": "urn:opengeo:es-theme:pollution-and-waste",
+      "status": "active",
+      "notation": "pollution-and-waste.waste"
+    },
+    {
+      "id": "terrain-geology-and-soils",
+      "uri": "urn:opengeo:es-theme:terrain-geology-and-soils",
+      "kind": "theme",
+      "labels": {
+        "en": "Terrain, geology and soils"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Elevation, landforms, geological units, soils and terrain-derived properties.",
+      "scopeNote": "Content classification does not establish project fitness, impact or access rights.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "elevation",
+      "uri": "urn:opengeo:es-theme:terrain-geology-and-soils.elevation",
+      "kind": "theme",
+      "labels": {
+        "en": "Elevation"
+      },
+      "aliases": {
+        "en": [
+          "DEM",
+          "digital elevation model"
+        ]
+      },
+      "definition": "Elevation. Retain surface versus terrain model, vertical datum, resolution and acquisition/production dates.",
+      "scopeNote": "Retain surface versus terrain model, vertical datum, resolution and acquisition/production dates.",
+      "broader": "urn:opengeo:es-theme:terrain-geology-and-soils",
+      "status": "active",
+      "notation": "terrain-geology-and-soils.elevation"
+    },
+    {
+      "id": "slope-and-landforms",
+      "uri": "urn:opengeo:es-theme:terrain-geology-and-soils.slope-and-landforms",
+      "kind": "theme",
+      "labels": {
+        "en": "Slope and landforms"
+      },
+      "aliases": {
+        "en": [
+          "terrain morphology"
+        ]
+      },
+      "definition": "Slope and landforms. Derived terrain attributes retain input elevation and processing method.",
+      "scopeNote": "Derived terrain attributes retain input elevation and processing method.",
+      "broader": "urn:opengeo:es-theme:terrain-geology-and-soils",
+      "status": "active",
+      "notation": "terrain-geology-and-soils.slope-and-landforms"
+    },
+    {
+      "id": "geology",
+      "uri": "urn:opengeo:es-theme:terrain-geology-and-soils.geology",
+      "kind": "theme",
+      "labels": {
+        "en": "Geology and geomorphology"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Geology and geomorphology. Geological units and interpreted landforms retain scale and interpretation.",
+      "scopeNote": "Geological units and interpreted landforms retain scale and interpretation.",
+      "broader": "urn:opengeo:es-theme:terrain-geology-and-soils",
+      "status": "active",
+      "notation": "terrain-geology-and-soils.geology"
+    },
+    {
+      "id": "soils-and-erosion",
+      "uri": "urn:opengeo:es-theme:terrain-geology-and-soils.soils-and-erosion",
+      "kind": "theme",
+      "labels": {
+        "en": "Soils and erosion"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Soils and erosion. Soil measurements, mapped classes and modeled erosion potential are distinct.",
+      "scopeNote": "Soil measurements, mapped classes and modeled erosion potential are distinct.",
+      "broader": "urn:opengeo:es-theme:terrain-geology-and-soils",
+      "status": "active",
+      "notation": "terrain-geology-and-soils.soils-and-erosion"
+    },
+    {
+      "id": "climate-and-natural-hazards",
+      "uri": "urn:opengeo:es-theme:climate-and-natural-hazards",
+      "kind": "theme",
+      "labels": {
+        "en": "Climate and natural hazards"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Climate observations, baselines and projections, hazard models and historical events.",
+      "scopeNote": "Content classification does not establish project fitness, impact or access rights.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "climate-baselines",
+      "uri": "urn:opengeo:es-theme:climate-and-natural-hazards.climate-baselines",
+      "kind": "theme",
+      "labels": {
+        "en": "Climate observations and baselines"
+      },
+      "aliases": {
+        "en": [
+          "climatology"
+        ]
+      },
+      "definition": "Climate observations and baselines. Preserve observed/interpolated/reanalysis basis and reference period.",
+      "scopeNote": "Preserve observed/interpolated/reanalysis basis and reference period.",
+      "broader": "urn:opengeo:es-theme:climate-and-natural-hazards",
+      "status": "active",
+      "notation": "climate-and-natural-hazards.climate-baselines"
+    },
+    {
+      "id": "climate-projections",
+      "uri": "urn:opengeo:es-theme:climate-and-natural-hazards.climate-projections",
+      "kind": "theme",
+      "labels": {
+        "en": "Climate projections"
+      },
+      "aliases": {
+        "en": [
+          "climate scenarios"
+        ]
+      },
+      "definition": "Climate projections. Retain model, scenario, horizon and ensemble/uncertainty.",
+      "scopeNote": "Retain model, scenario, horizon and ensemble/uncertainty.",
+      "broader": "urn:opengeo:es-theme:climate-and-natural-hazards",
+      "status": "active",
+      "notation": "climate-and-natural-hazards.climate-projections"
+    },
+    {
+      "id": "hazard-extents-and-models",
+      "uri": "urn:opengeo:es-theme:climate-and-natural-hazards.hazard-extents-and-models",
+      "kind": "theme",
+      "labels": {
+        "en": "Natural-hazard extents and models"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Natural-hazard extents and models. Type such as flood, landslide, seismic, cyclone, drought or wildfire; preserve probability/return period and method.",
+      "scopeNote": "Type such as flood, landslide, seismic, cyclone, drought or wildfire; preserve probability/return period and method.",
+      "broader": "urn:opengeo:es-theme:climate-and-natural-hazards",
+      "status": "active",
+      "notation": "climate-and-natural-hazards.hazard-extents-and-models"
+    },
+    {
+      "id": "hazard-events",
+      "uri": "urn:opengeo:es-theme:climate-and-natural-hazards.hazard-events",
+      "kind": "theme",
+      "labels": {
+        "en": "Natural-hazard event records"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Natural-hazard event records. Observed historical events are not equivalent to modeled future likelihood.",
+      "scopeNote": "Observed historical events are not equivalent to modeled future likelihood.",
+      "broader": "urn:opengeo:es-theme:climate-and-natural-hazards",
+      "status": "active",
+      "notation": "climate-and-natural-hazards.hazard-events"
+    },
+    {
+      "id": "baseline-description",
+      "uri": "urn:opengeo:es-use:baseline-description",
+      "kind": "potential_use",
+      "labels": {
+        "en": "Baseline description"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Candidate evidence for describing a stated place and observation period.",
+      "scopeNote": "Qualified discovery suggestion; suitability requires a separate study-specific assessment.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "receptor-screening",
+      "uri": "urn:opengeo:es-use:receptor-screening",
+      "kind": "potential_use",
+      "labels": {
+        "en": "Receptor screening"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Candidate evidence for identifying documented receptors that require study-specific verification.",
+      "scopeNote": "Qualified discovery suggestion; suitability requires a separate study-specific assessment.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "exposure-overlay-input",
+      "uri": "urn:opengeo:es-use:exposure-overlay-input",
+      "kind": "potential_use",
+      "labels": {
+        "en": "Exposure-overlay input"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Candidate input for comparison with an explicit footprint or hazard; no exposure finding is implied.",
+      "scopeNote": "Qualified discovery suggestion; suitability requires a separate study-specific assessment.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "accessibility-analysis-input",
+      "uri": "urn:opengeo:es-use:accessibility-analysis-input",
+      "kind": "potential_use",
+      "labels": {
+        "en": "Accessibility-analysis input"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Candidate network, destination or population input for a stated accessibility method.",
+      "scopeNote": "Qualified discovery suggestion; suitability requires a separate study-specific assessment.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "watershed-or-terrain-analysis-input",
+      "uri": "urn:opengeo:es-use:watershed-or-terrain-analysis-input",
+      "kind": "potential_use",
+      "labels": {
+        "en": "Watershed or terrain analysis input"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Candidate elevation or hydrographic input for a documented terrain or catchment method.",
+      "scopeNote": "Qualified discovery suggestion; suitability requires a separate study-specific assessment.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "land-acquisition-and-resettlement-scoping",
+      "uri": "urn:opengeo:es-use:land-acquisition-and-resettlement-scoping",
+      "kind": "potential_use",
+      "labels": {
+        "en": "Land acquisition and resettlement scoping"
+      },
+      "aliases": {
+        "en": [
+          "resettlement planning support"
+        ]
+      },
+      "definition": "Candidate evidence for scoping further acquisition or displacement investigation; no household or entitlement inference.",
+      "scopeNote": "Qualified discovery suggestion; suitability requires a separate study-specific assessment.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "ecosystem-services-assessment-input",
+      "uri": "urn:opengeo:es-use:ecosystem-services-assessment-input",
+      "kind": "potential_use",
+      "labels": {
+        "en": "Ecosystem-services assessment input"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Candidate input for assessing ecosystem benefits, requiring evidence of beneficiaries and dependence.",
+      "scopeNote": "Qualified discovery suggestion; suitability requires a separate study-specific assessment.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "stakeholder-and-fieldwork-planning",
+      "uri": "urn:opengeo:es-use:stakeholder-and-fieldwork-planning",
+      "kind": "potential_use",
+      "labels": {
+        "en": "Stakeholder and fieldwork planning"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Candidate contextual evidence for planning stakeholder engagement or field verification.",
+      "scopeNote": "Qualified discovery suggestion; suitability requires a separate study-specific assessment.",
+      "broader": null,
+      "status": "active"
+    },
+    {
+      "id": "cumulative-context-screening",
+      "uri": "urn:opengeo:es-use:cumulative-context-screening",
+      "kind": "potential_use",
+      "labels": {
+        "en": "Cumulative-context screening"
+      },
+      "aliases": {
+        "en": []
+      },
+      "definition": "Candidate evidence for reviewing other activities and regional context; no cumulative impact finding.",
+      "scopeNote": "Qualified discovery suggestion; suitability requires a separate study-specific assessment.",
+      "broader": null,
+      "status": "active"
+    }
+  ],
+  "prohibitedEquivalences": [
+    "building footprints = households, occupants, displaced people or compensation eligibility",
+    "land cover = ecosystem-service use/dependence or critical habitat",
+    "protected areas = Key Biodiversity Areas",
+    "ethnolinguistic area = Indigenous Peoples legal status or consent",
+    "concession boundary = actual project footprint or impact area",
+    "facility presence = service quality, access or capacity",
+    "publication/retrieval date = data reference date",
+    "theme or potential-use tag = applicable safeguard standard or impact finding"
+  ],
+  "queryExpansions": [
+    {
+      "phrases": [
+        "socioeconomic",
+        "socio-economic",
+        "social and economic",
+        "social and economic data"
+      ],
+      "kind": "related_query",
+      "matchAny": [
+        {
+          "facet": "theme",
+          "conceptId": "urn:opengeo:es-theme:population-and-settlements"
+        },
+        {
+          "facet": "theme",
+          "conceptId": "urn:opengeo:es-theme:livelihoods-and-economy"
+        },
+        {
+          "facet": "theme",
+          "conceptId": "urn:opengeo:es-theme:infrastructure-access-and-services"
+        }
+      ],
+      "note": "Broad discovery expansion; these themes remain distinct concepts."
+    },
+    {
+      "phrases": [
+        "resettlement",
+        "resettlement planning",
+        "involuntary resettlement"
+      ],
+      "kind": "related_query",
+      "matchAny": [
+        {
+          "facet": "potential_use",
+          "conceptId": "urn:opengeo:es-use:land-acquisition-and-resettlement-scoping"
+        },
+        {
+          "facet": "theme",
+          "conceptId": "urn:opengeo:es-theme:land-use-and-tenure.acquisition-and-displacement-records"
+        }
+      ],
+      "note": "Explain whether a result contains actual records or only has a qualified potential use. Buildings are not a synonym for displacement."
+    }
+  ],
+  "attributeProfileVersion": "1.0.0",
+  "mappings": {
+    "dataset": "http://www.w3.org/ns/dcat#Dataset",
+    "distribution": "http://www.w3.org/ns/dcat#Distribution",
+    "service": "http://www.w3.org/ns/dcat#DataService",
+    "concept": "http://www.w3.org/2004/02/skos/core#Concept",
+    "derivation": "http://www.w3.org/ns/prov#wasDerivedFrom"
+  },
+  "mappingStatus": "Explicit mappings only; not a conformance declaration."
+}

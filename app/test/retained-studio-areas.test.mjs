@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {it} from "node:test";
 import {JSDOM} from "jsdom";
 import {retainStudioAreas} from "../src/lib/retainedStudioAreas.js";
-import {retainedPublicationIdentity, retainedPublicationScope, revalidateRetainedPublication} from '../src/lib/retainedProjectScope.js';
+import {retainedPublicationIdentity, retainedPublicationScope, retainedEditorIdentityStatus, revalidateRetainedPublication} from '../src/lib/retainedProjectScope.js';
 
 it('retains a saved Publication through Home and Catalog while checking access before return', async () => {
   const dom = new JSDOM('<main><section id="editor"><input value="original draft"><a href="/">Home</a></section></main>', {url: 'https://studio.opengeo.tools/workspaces?publication=one'});
@@ -224,5 +224,55 @@ it("checks saved Project authority before revealing drafts and ignores abandoned
     assert.equal(checks[3].signal.aborted, true);
     checks[3].resolve(true); await tick();
     assert.equal(map.hidden, true);
+  } finally {dispose(); dom.window.close();}
+});
+
+it('accepts only server-verified same-user rotation within the same login generation', async () => {
+  let token = 'first', generation = 'login-one', userId = 'owner', account = 'account';
+  let checks = 0, failure = null, release = null;
+  const adapter = {baseUrl: '/api', tokenProvider: () => token, organizationProvider: () => account,
+    sessionGenerationProvider: () => generation,
+    async getSession() {checks++; if (failure) throw failure; if (release) await new Promise(resolve => {release.resolve = resolve;}); return {userId};}};
+  const identity = await retainedPublicationIdentity(adapter, {session: {userId}});
+  assert.equal(await retainedEditorIdentityStatus(adapter, identity), null);
+  assert.equal(checks, 0, 'Unchanged credentials require no new session request');
+  token = 'renewed';
+  assert.equal(await retainedEditorIdentityStatus(adapter, identity), null);
+  assert.equal(checks, 1);
+  assert.equal(await retainedEditorIdentityStatus(adapter, identity), null);
+  assert.equal(checks, 1, 'A verified rotation is reused');
+  token = 'temporary'; failure = {status: 503};
+  assert.equal(await retainedEditorIdentityStatus(adapter, identity), 'error');
+  assert.equal(identity.token, 'renewed', 'Availability failure cannot change retained identity');
+  failure = null; userId = 'other-person';
+  assert.equal(await retainedEditorIdentityStatus(adapter, identity), 'forbidden');
+  userId = 'owner'; generation = 'new-login';
+  const before = checks;
+  assert.equal(await retainedEditorIdentityStatus(adapter, identity), 'forbidden');
+  assert.equal(checks, before, 'Logout fences even a subsequent same-user sign-in');
+  generation = 'login-one'; release = {};
+  const pending = retainedEditorIdentityStatus(adapter, identity);
+  while (!release.resolve) await new Promise(resolve => setTimeout(resolve, 0));
+  account = 'another-account'; release.resolve();
+  assert.equal(await pending, 'forbidden', 'Late verification cannot cross account context');
+});
+
+it('suspends retained map activity until fresh access succeeds and retains its draft', async () => {
+  const dom = new JSDOM('<main><section id="map"><input value="draft"><a href="/workspaces?view=data">Catalog</a></section></main>', {url: 'https://studio.opengeo.tools/'});
+  const root = dom.window.document.querySelector('main'), map = root.querySelector('#map');
+  const directory = dom.window.document.createElement('section'); directory.innerHTML = '<a href="/">Map</a>';
+  let suspends = 0, resumes = 0, allowed = false;
+  map.suspend = () => suspends++; map.resume = () => resumes++;
+  const dispose = retainStudioAreas({root, mapSurface: map, createDirectory: () => directory, beforeShowMap: async () => allowed});
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  try {
+    map.querySelector('a').click(); await tick();
+    assert.equal(suspends, 1);
+    directory.querySelector('a').click(); await tick();
+    assert.equal(map.hidden, true); assert.equal(resumes, 0);
+    allowed = true;
+    root.querySelector('.platform-state a').click(); await tick();
+    assert.equal(map.hidden, false); assert.equal(resumes, 1);
+    assert.equal(map.querySelector('input').value, 'draft');
   } finally {dispose(); dom.window.close();}
 });

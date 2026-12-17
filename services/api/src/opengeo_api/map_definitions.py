@@ -141,6 +141,29 @@ def validate_map_definition(
     extensions = definition.get("extensions", {})
     if not isinstance(extensions, dict):
         raise ValueError("map definition extensions must be an object")
+    if "opengeoLayerBindings" in extensions:
+        bindings = extensions["opengeoLayerBindings"]
+        layers = {
+            layer.get("layerId"): layer for layer in definition.get("layers", [])
+            if isinstance(layer, dict) and isinstance(layer.get("layerId"), str)
+        }
+        if not isinstance(bindings, dict) or len(bindings) > 64:
+            raise ValueError("Reusable Layer bindings must be a bounded object")
+        for occurrence, binding in bindings.items():
+            if (not isinstance(binding, dict)
+                or set(binding) != {"layerId", "datasetId", "revision"}):
+                raise ValueError("Reusable Layer binding is invalid")
+            for key in ("layerId", "datasetId"):
+                try:
+                    if str(UUID(binding[key])) != binding[key]:
+                        raise ValueError("Noncanonical reusable Layer identity")
+                except (TypeError, AttributeError) as error:
+                    raise ValueError("Reusable Layer identity is invalid") from error
+            if (type(binding["revision"]) is not int
+                or not 1 <= binding["revision"] <= 2147483647
+                or occurrence not in layers
+                or layers[occurrence].get("datasetId") != binding["datasetId"]):
+                raise ValueError("Reusable Layer binding does not match its composition occurrence")
     if "opengeoRenderer" in extensions:
         renderer = extensions["opengeoRenderer"]
         if (
@@ -312,9 +335,7 @@ def validate_map_definition(
     return definition
 
 
-def _validate_kml_geometry_controls(
-    definition: dict[str, Any], schema_version: Any
-) -> None:
+def _validate_kml_geometry_controls(definition: dict[str, Any], schema_version: Any) -> None:
     documents = [definition.get("kmlPlaces")]
     documents.extend(
         layer.get("kmlDocument")
@@ -362,7 +383,9 @@ def _validate_kml_geometry_controls(
                             or not isinstance(controls["extrude"], bool)
                             or not isinstance(controls["tessellate"], bool)
                         ):
-                            raise ValueError("geometry.kmlControls is invalid on a KML geometry leaf")
+                            raise ValueError(
+                                "geometry.kmlControls is invalid on a KML geometry leaf"
+                            )
                     if geometry.get("type") == "GeometryCollection" and isinstance(
                         geometry.get("geometries"), list
                     ):

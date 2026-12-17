@@ -18,7 +18,8 @@ it('inserts an import and render call with one retained HTML file and a small lo
   assert.match(module, /export function createView/);
   assert.match(module, /sandbox.*allow-scripts/);
   assert.equal(files[1].relativePath, 'src/maps/Survey-map.js');
-  assert(module.length < 4096, 'The viewer must not duplicate the map runtime');
+  assert(module.length < 12288, 'The configurable iframe port/lifecycle adapter stays below 12 KiB');
+  assert.doesNotMatch(module, /new maplibre\.Map|maplibre-gl\.js/);
   assert.doesNotMatch(snippet, /studio.opengeo|allow-same-origin/);
   const staticPage = publicationMapInsert({entryPath: 'index.html', name: 'Survey map.html', blob});
   assert.match(staticPage.snippet, /src="\.\/maps\/Survey-map.html"/);

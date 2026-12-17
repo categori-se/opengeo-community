@@ -3,7 +3,8 @@ export const AUTH_STORAGE_KEYS = Object.freeze({
   accessTokenExpiresAt: "opengeo.accessTokenExpiresAt",
   organization: "opengeo.organizationId",
   oauthTransaction: "opengeo.oauthTransaction",
-  sessionNotice: "opengeo.sessionNotice"
+  sessionNotice: "opengeo.sessionNotice",
+  generation: "opengeo.sessionGeneration"
 });
 
 export function getAccessToken(storage = browserSessionStorage(), now = Date.now()) {
@@ -18,6 +19,7 @@ export function setAuthenticatedSession({accessToken, expiresAt}, storage = brow
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + 86_400_000) {
     throw new TypeError("access token expiration is invalid");
   }
+  if (!safeGet(storage, AUTH_STORAGE_KEYS.accessToken)) rotateSessionGeneration(storage);
   storage?.setItem(AUTH_STORAGE_KEYS.accessToken, accessToken);
   storage?.setItem(AUTH_STORAGE_KEYS.accessTokenExpiresAt, String(expiresAt));
   storage?.removeItem(AUTH_STORAGE_KEYS.sessionNotice);
@@ -44,8 +46,19 @@ export function browserSessionState(storage = browserSessionStorage(), now = Dat
 
 export function clearBrowserSession(storage = browserSessionStorage()) {
   clearAccessState(storage);
+  rotateSessionGeneration(storage);
   storage?.removeItem(AUTH_STORAGE_KEYS.oauthTransaction);
   storage?.removeItem(AUTH_STORAGE_KEYS.sessionNotice);
+}
+
+// A local fence, never an authorization claim or credential. Explicit logout
+// changes it even when the same person subsequently signs in again.
+export function getSessionGeneration(storage = browserSessionStorage()) {
+  return safeGet(storage, AUTH_STORAGE_KEYS.generation);
+}
+
+function rotateSessionGeneration(storage) {
+  storage?.setItem(AUTH_STORAGE_KEYS.generation, globalThis.crypto.randomUUID());
 }
 
 export function getSelectedOrganization(storage = browserSessionStorage()) {

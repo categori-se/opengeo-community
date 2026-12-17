@@ -60,8 +60,7 @@ def canonical_public_api_base_url(value: str) -> str:
             value == origin + parsed.path
             and not (parsed.query or parsed.fragment)
             and all(
-                segment not in {"", ".", ".."}
-                and re.fullmatch(r"[A-Za-z0-9._~-]+", segment)
+                segment not in {"", ".", ".."} and re.fullmatch(r"[A-Za-z0-9._~-]+", segment)
                 for segment in segments
             )
         )
@@ -87,7 +86,16 @@ class Settings(BaseSettings):
     port: int = Field(default=8080, ge=1, le=65535)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     expose_docs: bool = False
+    assistant_enabled: bool = False
+    assistant_worker_function_name: str | None = Field(
+        default=None, max_length=64, pattern=r"^opengeo-[a-z0-9-]+-assistant$"
+    )
+    assistant_first_party_client_ids: str = Field(
+        default="", max_length=1024, pattern=r"^(?:[a-z0-9]{1,128}(?: [a-z0-9]{1,128})*)?$"
+    )
+    mcp_assistant_scope: str | None = Field(default=None, max_length=256)
     public_api_base_url: str | None = None
+    public_service_cors_origins: tuple[str, ...] = ()
 
     database_url: SecretStr | None = None
     db_host: str | None = None
@@ -128,6 +136,7 @@ class Settings(BaseSettings):
     observable_builder_image_digest: str | None = None
     observable_preview_origin: str | None = None
     observable_public_maps_preview_origin: str | None = None
+    observable_public_birds_preview_origin: str | None = None
     observable_preview_key_pair_id: str | None = None
     observable_preview_private_key_secret_arn: str | None = None
     geodata_bucket: str | None = None
@@ -171,6 +180,9 @@ class Settings(BaseSettings):
     upload_max_bytes: int = Field(default=536_870_912, ge=1, le=5_368_709_120)
     wms_sync_wait_seconds: float = Field(default=8.0, ge=0.05, le=15.0)
     wms_sync_poll_seconds: float = Field(default=0.25, ge=0.01, le=1.0)
+    # Enable only with the qualified native GDAL/prlimit API image. The legacy
+    # TIFF endpoint keeps its established response and empty profile claims.
+    wcs_core_enabled: bool = False
     kml_network_link_fetch_enabled: bool = False
     # Enable only alongside the reviewed worker image and immutable font assets.
     portable_artifacts_enabled: bool = False
@@ -180,6 +192,16 @@ class Settings(BaseSettings):
         default=None, min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$"
     )
     saved_map_gl_runtime_architecture: Literal["x86_64", "aarch64"] | None = None
+
+    @model_validator(mode="after")
+    def validate_account_request_review(self) -> Self:
+        if (self.account_request_organization_id is None) != (
+            self.account_request_reviewer_user_id is None
+        ):
+            raise ValueError(
+                "account request reviewer and organization must be configured together"
+            )
+        return self
 
     @model_validator(mode="after")
     def validate_artifact_view_origin(self) -> Self:
@@ -213,16 +235,6 @@ class Settings(BaseSettings):
         )
 
     @model_validator(mode="after")
-    def validate_account_request_review(self) -> Self:
-        if (self.account_request_organization_id is None) != (
-            self.account_request_reviewer_user_id is None
-        ):
-            raise ValueError(
-                "account request reviewer and organization must be configured together"
-            )
-        return self
-
-    @model_validator(mode="after")
     def validate_portable_storage(self) -> Self:
         if self.portable_artifacts_enabled and (
             not self.source_upload_configured or self.aws_region != "us-east-1"
@@ -248,6 +260,15 @@ class Settings(BaseSettings):
     def validate_public_api_base_url(self) -> Self:
         if self.public_api_base_url is not None:
             canonical_public_api_base_url(self.public_api_base_url)
+        return self
+
+    @model_validator(mode="after")
+    def validate_public_service_cors_origins(self) -> Self:
+        origins = self.public_service_cors_origins
+        if len(origins) > 16 or len(set(origins)) != len(origins):
+            raise ValueError("public service CORS allows at most16 distinct exact origins")
+        for origin in origins:
+            canonical_preview_origin(origin, allow_loopback_http=self.env in {"dev", "test"})
         return self
 
     @model_validator(mode="after")
@@ -363,6 +384,12 @@ class Settings(BaseSettings):
             or any(re.fullmatch(r"[A-Za-z0-9:/._-]{1,128}", scope) is None for scope in scopes)
         ):
             raise ValueError("mcp_required_scopes must contain exact space-separated scopes")
+        if self.mcp_assistant_scope is not None and (
+            not self.mcp_resource_url
+            or self.mcp_assistant_scope != self.mcp_resource_url + "/assist"
+            or self.mcp_assistant_scope in scopes
+        ):
+            raise ValueError("mcp_assistant_scope must be the separate resource /assist scope")
         if self.mcp_allowed_origins is not None:
             origins = self.mcp_allowed_origins.split(",")
             if not 1 <= len(origins) <= 10 or len(set(origins)) != len(origins):
@@ -427,6 +454,7 @@ class Settings(BaseSettings):
         for preview_origin in (
             self.observable_preview_origin,
             self.observable_public_maps_preview_origin,
+            self.observable_public_birds_preview_origin,
         ):
             if preview_origin is not None:
                 canonical_preview_origin(
@@ -442,6 +470,14 @@ class Settings(BaseSettings):
                 raise ValueError("public maps preview requires the private preview origin")
             if self.observable_public_maps_preview_origin == self.observable_preview_origin:
                 raise ValueError("public maps preview must use a separate origin")
+        if self.observable_public_birds_preview_origin is not None:
+            if self.observable_preview_origin is None:
+                raise ValueError("public birds preview requires the private preview origin")
+            if self.observable_public_birds_preview_origin in {
+                self.observable_preview_origin,
+                self.observable_public_maps_preview_origin,
+            }:
+                raise ValueError("public birds preview must use a separate origin")
         preview_signing_values = (
             self.observable_preview_key_pair_id,
             self.observable_preview_private_key_secret_arn,

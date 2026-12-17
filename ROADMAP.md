@@ -1,5 +1,14 @@
 # OpenGeo Studio roadmap
 
+The current source includes canonical source intake and resource identity,
+version-pinned viewer graphs, retained-session protections, scoped Project summary
+reuse and [configurable downloadable maps](docs/map-exports.md).
+[Catalog/intake behavior](docs/catalog-intake.md) and the [release notes](RELEASE_NOTES.md)
+record source and acceptance boundaries. Fresh installation and a new signed-in
+export/publishing journey remain open; hosted service terms do not restrict these
+Community features.
+
+
 November 12 source update: Publication headers and preview controls are compact, with download options available from one toolbar. Explorer resizing, reference links, current preview state and HTML downloads are preserved. This is source availability, not a hosted deployment or a new parity certification; the comparison summary remains **45 Pass / 4 Partial**.
 
 Improve recurring tasks that make a study useful: inspect sources, save and

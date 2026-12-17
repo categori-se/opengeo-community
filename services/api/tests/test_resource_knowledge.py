@@ -239,7 +239,7 @@ def test_ordinary_save_cannot_forge_a_retained_reference_or_promote_an_inline_so
         }
     )
     previous["metadata"]["source"][1]["content"] = "Unverified inline text"
-    with pytest.raises(ValueError, match="must remain unchanged"):
+    with pytest.raises(ValueError, match="checksum does not match"):
         verify_retained_sources_unchanged(candidate, validate_knowledge(previous), DATASET_ID)
 
 
@@ -267,7 +267,7 @@ def test_ordinary_save_cannot_substitute_inline_text_for_an_existing_retained_en
     candidate = deepcopy(previous)
     candidate["metadata"]["source"][1].pop("retainedResponse")
     candidate["metadata"]["source"][1]["content"] = "Substituted text"
-    with pytest.raises(ValueError, match="must remain unchanged"):
+    with pytest.raises(ValueError, match="checksum does not match"):
         verify_retained_sources_unchanged(validate_knowledge(candidate), previous, DATASET_ID)
 
 

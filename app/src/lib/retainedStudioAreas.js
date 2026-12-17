@@ -36,6 +36,14 @@ export function retainStudioAreas({root, mapSurface = null, createMap = null, cr
       : url.pathname === "/workspaces"
         && [...url.searchParams.keys()].every(k => ["view", "adapter", "collection", "location", "new"].includes(k))
         && (!url.searchParams.has("new") || ["map", "publication"].includes(url.searchParams.get("new"))));
+  const showSurface = (surface, visible) => {
+    if (!surface) return;
+    const changed = surface.hidden === visible;
+    surface.hidden = !visible;
+    if (changed) {
+      if (visible) surface.resume?.(); else surface.suspend?.();
+    }
+  };
   const show = async target => {
     if (disposed) return;
     const ticket = ++generation;
@@ -46,9 +54,9 @@ export function retainStudioAreas({root, mapSurface = null, createMap = null, cr
     directoryLink.hidden = true;
     recovery.replaceChildren();
     const reopening = Boolean(directory?.hidden);
-    if (mapSurface) mapSurface.hidden = !home || Boolean(beforeShowMap);
-    if (homeSurface) homeSurface.hidden = !landing;
-    if (directory) directory.hidden = home || landing;
+    showSurface(mapSurface, home && !beforeShowMap);
+    showSurface(homeSurface, landing);
+    showSurface(directory, !home && !landing);
     if (landing) {
       placeholder.hidden = Boolean(homeSurface);
       if (!homeSurface) {
@@ -88,7 +96,7 @@ export function retainStudioAreas({root, mapSurface = null, createMap = null, cr
           return;
         }
         placeholder.hidden = true;
-        mapSurface.hidden = false;
+        showSurface(mapSurface, true);
       }
       if (!mapSurface && createMap) {
         placeholder.hidden = false;

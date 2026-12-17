@@ -1,4 +1,5 @@
-from collections.abc import Awaitable, Callable
+import json
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, TypeVar, cast
@@ -15,10 +16,18 @@ from opengeo_api.authorization import (
     authorize,
     is_allowed,
 )
+from opengeo_api.camera_evidence import (
+    CameraEvidenceAccessDenied,
+)
+from opengeo_api.catalog_sources import CATALOG_URL_SQL, source_groups, source_reference
 from opengeo_api.dataset_refresh_review import (
     VERSION_EVIDENCE_SQL,
     capture_review_evidence,
     upload_review_evidence,
+)
+from opengeo_api.evidence_knowledge import (
+    authorize_knowledge_evidence,
+    prepare_knowledge_evidence_edit,
 )
 from opengeo_api.metadata_refresh import (
     REFRESH_DOCUMENT_SQL,
@@ -145,6 +154,11 @@ class Page:
 
 @dataclass(frozen=True, slots=True)
 class CatalogFilters:
+    source_url: str | None = None
+    sort_by: str = "modified"
+    sort_desc: bool = True
+    include_unregistered_defaults: bool = False
+    defaults_only: bool = False
     query: str | None = None
     owner_user_id: UUID | None = None
     tag: str | None = None
@@ -194,7 +208,9 @@ class Dataset:
     spatial_search_available: bool | None = None
     preservation_summary: dict[str, Any] | None = None
     source_spatial_metadata: dict[str, Any] | None = None
+    catalog_source: dict[str, Any] | None = None
     catalog_match_count: int | None = None
+    catalog_default: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -307,6 +323,17 @@ class RepositoryObjectRegistration:
 
 
 class IngestionRepository(Protocol):
+    async def catalog_source_groups(
+        self,
+        context: TenantContext,
+        filters: CatalogFilters | None = None,
+        client_id: UUID | None = None,
+        project_id: UUID | None = None,
+    ) -> list[dict[str, Any]]: ...
+
+    async def set_catalog_registration(
+        self, context: TenantContext, dataset_id: UUID, registered: bool
+    ) -> bool: ...
     async def search_layers(
         self, context: TenantContext, **filters: Any
     ) -> list[dict[str, Any]]: ...
@@ -355,6 +382,10 @@ class IngestionRepository(Protocol):
     ) -> dict[str, Any]: ...
 
     async def get_catalog_dataset(self, context: TenantContext, dataset_id: UUID) -> Dataset: ...
+
+    async def get_catalog_datasets(
+        self, context: TenantContext, dataset_ids: Sequence[UUID]
+    ) -> list[Dataset]: ...
 
     async def get_dataset(
         self, context: TenantContext, project_id: UUID, dataset_id: UUID
@@ -564,9 +595,32 @@ class PostgresIngestionRepository:
         client_id: UUID | None = None,
         project_id: UUID | None = None,
     ) -> list[Dataset]:
+        return await self._search_catalog(context, page, filters, client_id, project_id)
+
+    async def catalog_source_groups(
+        self,
+        context: TenantContext,
+        filters: CatalogFilters | None = None,
+        client_id: UUID | None = None,
+        project_id: UUID | None = None,
+    ) -> list[dict[str, Any]]:
+        return await self._search_catalog(
+            context, Page(), filters, client_id, project_id, source_folders=True
+        )
+
+    async def _search_catalog(
+        self,
+        context: TenantContext,
+        page: Page,
+        filters: CatalogFilters | None = None,
+        client_id: UUID | None = None,
+        project_id: UUID | None = None,
+        *,
+        source_folders: bool = False,
+    ) -> list[Any]:
         catalog_filters = filters or CatalogFilters()
 
-        async def operation(transaction: TenantTransaction) -> list[Dataset]:
+        async def operation(transaction: TenantTransaction) -> list[Any]:
             organization = await transaction.fetch_one(
                 """
                 SELECT role::text
@@ -578,6 +632,25 @@ class PostgresIngestionRepository:
             if organization is None:
                 raise IngestionAccessDenied("organization membership required")
             organization_role = cast(Any, organization[0])
+            selector = self._dataset_select(
+                "authorized_links project_dataset",
+                catalog_count=True,
+                source_folders=source_folders,
+            )
+            order_column = {
+                "name": "lower(dataset.name)",
+                "type": "dataset.format::text",
+                "source": "source_revision.catalog_url",
+            }.get(catalog_filters.sort_by, "dataset.updated_at")
+            ordering = (
+                "GROUP BY project_dataset.project_id, source_revision.catalog_url, "
+                "dataset.source_type::text"
+                if source_folders
+                else "ORDER BY "
+                + order_column
+                + (" DESC" if catalog_filters.sort_desc else " ASC")
+                + " NULLS LAST, dataset.id LIMIT %s OFFSET %s"
+            )
             rows = await transaction.fetch_all(
                 f"""
                 WITH authorized_links AS (
@@ -611,8 +684,14 @@ class PostgresIngestionRepository:
                            END,
                            project_dataset.project_id
                 )
-                {self._dataset_select("authorized_links project_dataset", catalog_count=True)}
+                {selector}
                 WHERE dataset.organization_id = %s
+                  AND (%s::text IS NULL OR
+                    (%s='unrecorded' AND source_revision.catalog_url IS NULL) OR
+                    source_revision.catalog_url=%s OR
+                    strpos(source_revision.catalog_url, rtrim(%s, '/') || '/')=1)
+                  AND app.catalog_default_visible(dataset.id, %s)
+                  AND (NOT %s OR app.catalog_default_info(dataset.id) IS NOT NULL)
                   AND (%s::text IS NULL OR
                        dataset.search_document @@ websearch_to_tsquery('simple', %s)
                        OR EXISTS (
@@ -649,12 +728,7 @@ class PostgresIngestionRepository:
                       AND knowledge.dataset_id = dataset.id
                     ORDER BY knowledge.version_number DESC LIMIT 1
                   ), ARRAY[]::text[])))
-                ORDER BY
-                  CASE WHEN %s::text IS NULL THEN 0
-                       ELSE ts_rank(dataset.search_document,
-                                    websearch_to_tsquery('simple', %s)) END DESC,
-                  dataset.updated_at DESC, lower(dataset.name), dataset.id
-                LIMIT %s OFFSET %s
+                {ordering}
                 """,
                 (
                     context.organization_id,
@@ -664,6 +738,12 @@ class PostgresIngestionRepository:
                     project_id,
                     project_id,
                     context.organization_id,
+                    catalog_filters.source_url,
+                    catalog_filters.source_url,
+                    catalog_filters.source_url,
+                    catalog_filters.source_url,
+                    catalog_filters.include_unregistered_defaults,
+                    catalog_filters.defaults_only,
                     catalog_filters.query,
                     catalog_filters.query,
                     catalog_filters.query,
@@ -687,21 +767,81 @@ class PostgresIngestionRepository:
                     Jsonb(list(catalog_filters.bbox)) if catalog_filters.bbox is not None else None,
                     catalog_filters.place_uri,
                     catalog_filters.place_uri,
-                    catalog_filters.query,
-                    catalog_filters.query,
-                    page.limit,
-                    page.offset,
+                    *((page.limit, page.offset) if not source_folders else ()),
                 ),
             )
             base_roles = Roles(organization=organization_role)
+            if source_folders:
+                return source_groups(rows)
             records = [self._dataset(row, base_roles) for row in rows]
             return [record for record in records if record.capabilities.read]
 
         return await self._run(context, operation)
 
+    async def set_catalog_registration(
+        self, context: TenantContext, dataset_id: UUID, registered: bool
+    ) -> bool:
+        async def operation(transaction: TenantTransaction) -> bool:
+            row = await transaction.fetch_one(
+                "SELECT app.set_catalog_default_registration(%s, %s)",
+                (dataset_id, registered),
+            )
+            if row is None or row[0] is None:
+                raise IngestionNotFound("catalog_registration")
+            return bool(row[0])
+        return await self._run(context, operation)
+
     async def get_catalog_dataset(self, context: TenantContext, dataset_id: UUID) -> Dataset:
         async def operation(transaction: TenantTransaction) -> Dataset:
             return await self._load_catalog_dataset(transaction, context, dataset_id)
+
+        return await self._run(context, operation)
+
+    async def get_catalog_datasets(
+        self, context: TenantContext, dataset_ids: Sequence[UUID]
+    ) -> list[Dataset]:
+        """Normal Catalog access checks in one transaction, not one per Layer."""
+        ids = list(dict.fromkeys(dataset_ids))
+        if len(ids) > 256:
+            raise IngestionConflict("catalog_selection_too_large")
+        if not ids:
+            return []
+
+        async def operation(transaction: TenantTransaction) -> list[Dataset]:
+            membership = await transaction.fetch_one(
+                "SELECT role::text FROM app.organization_memberships "
+                "WHERE organization_id=%s AND user_id=%s",
+                (context.organization_id, context.user_id),
+            )
+            if membership is None:
+                raise IngestionAccessDenied("organization membership required")
+            rows = await transaction.fetch_all(
+                f"""{self._dataset_select(distinct_datasets=True)}
+                WHERE dataset.organization_id=%s AND dataset.id IN (
+                  SELECT value::uuid FROM jsonb_array_elements_text(%s::jsonb))
+                  AND (%s OR caller_project_membership.role IS NOT NULL
+                       OR caller_permission.role IS NOT NULL
+                       OR dataset.owner_user_id=app.current_user_id())
+                ORDER BY dataset.id, CASE caller_project_membership.role
+                  WHEN 'owner' THEN 1 WHEN 'editor' THEN 2
+                  WHEN 'reviewer' THEN 3 WHEN 'viewer' THEN 4 ELSE 5 END,
+                  project_dataset.project_id
+                """,
+                (
+                    context.organization_id,
+                    Jsonb([str(value) for value in ids]),
+                    membership[0] == "admin",
+                ),
+            )
+            roles = Roles(organization=cast(OrganizationRole, membership[0]))
+            datasets = {
+                item.dataset_id: item for item in (self._dataset(row, roles) for row in rows)
+            }
+            if set(datasets) != set(ids) or any(
+                not item.capabilities.read for item in datasets.values()
+            ):
+                raise IngestionNotFound("dataset")
+            return [datasets[value] for value in ids]
 
         return await self._run(context, operation)
 
@@ -951,7 +1091,7 @@ class PostgresIngestionRepository:
         async def operation(transaction: TenantTransaction) -> dict[str, Any]:
             dataset = await self._load_catalog_dataset(transaction, context, dataset_id)
             row = await transaction.fetch_one(
-                """SELECT version_number, document, created_by, created_at
+                """SELECT version_number, document::text, created_by, created_at
                 FROM app.dataset_knowledge_revisions
                 WHERE organization_id = %s AND dataset_id = %s
                   AND (%s::integer IS NULL OR version_number = %s)
@@ -960,7 +1100,17 @@ class PostgresIngestionRepository:
             )
             if row is None and version is not None:
                 raise IngestionNotFound("metadata_revision")
-            return self._knowledge_response(dataset, row)
+            response = self._knowledge_response(dataset, row)
+            try:
+                await authorize_knowledge_evidence(
+                    transaction,
+                    context,
+                    response["document"],
+                    archive_authority=self._authorize_evidence_archive,
+                )
+            except (CameraEvidenceAccessDenied, ValueError) as error:
+                raise IngestionAccessDenied("Camera media is unavailable") from error
+            return response
 
         return await self._run(context, operation)
 
@@ -985,7 +1135,7 @@ class PostgresIngestionRepository:
             if not dataset.capabilities.edit:
                 raise IngestionAccessDenied("metadata edit requires dataset edit access")
             latest = await transaction.fetch_one(
-                """SELECT version_number, document FROM app.dataset_knowledge_revisions
+                """SELECT version_number, document::text FROM app.dataset_knowledge_revisions
                 WHERE organization_id = %s AND dataset_id = %s
                 ORDER BY version_number DESC LIMIT 1""",
                 (context.organization_id, dataset_id),
@@ -993,6 +1143,10 @@ class PostgresIngestionRepository:
             version = latest[0] if latest else 0
             if version != expected_version:
                 raise IngestionConflict("metadata_version_conflict")
+            # Keep JSON numbers exact across Data API result conversion.
+            previous = latest[1] if latest else empty_knowledge()
+            if isinstance(previous, str):
+                previous = json.loads(previous)
             candidate = validated
             if refresh is not None:
                 self._require(
@@ -1007,7 +1161,7 @@ class PostgresIngestionRepository:
                     raise IngestionConflict("metadata_refresh_source_conflict")
                 try:
                     candidate = append_refresh_source(
-                        latest[1] if latest else empty_knowledge(),
+                        previous,
                         source,
                         refresh.job_id,
                         dataset_id=dataset_id,
@@ -1018,16 +1172,41 @@ class PostgresIngestionRepository:
                     raise IngestionConflict("metadata_refresh_response_invalid") from error
             else:
                 try:
-                    verify_retained_sources_unchanged(
-                        candidate, latest[1] if latest else empty_knowledge(), dataset_id
-                    )
+                    verify_retained_sources_unchanged(candidate, previous, dataset_id)
                 except ValueError as error:
                     raise IngestionConflict("metadata_retained_source_conflict") from error
+            from opengeo_api.ontology import prepare_reviews
+
+            try:
+                candidate = prepare_reviews(candidate, previous, str(context.user_id))
+            except ValueError as error:
+                raise IngestionConflict("metadata_review_invalid") from error
+            try:
+                candidate = prepare_knowledge_evidence_edit(
+                    candidate, previous, context.user_id, expected_version=version
+                )
+            except ValueError as error:
+                raise IngestionConflict("metadata_camera_evidence_conflict") from error
+            try:
+                await authorize_knowledge_evidence(
+                    transaction,
+                    context,
+                    candidate,
+                    archive_authority=self._authorize_evidence_archive,
+                )
+            except CameraEvidenceAccessDenied as error:
+                raise IngestionAccessDenied("Camera media is unavailable") from error
+            # Server timestamps can change the byte count; apply the shared bound
+            # again before the existing revision insert, within the same transaction.
+            try:
+                candidate = validate_knowledge(candidate)
+            except ValueError as error:
+                raise IngestionConflict("metadata_camera_evidence_conflict") from error
             row = await transaction.fetch_one(
                 """INSERT INTO app.dataset_knowledge_revisions
                 (organization_id, dataset_id, version_number, document, created_by)
                 VALUES (%s, %s, %s, %s, %s)
-                RETURNING version_number, document, created_by, created_at""",
+                RETURNING version_number, document::text, created_by, created_at""",
                 (
                     context.organization_id,
                     dataset_id,
@@ -1036,16 +1215,42 @@ class PostgresIngestionRepository:
                     context.user_id,
                 ),
             )
+            from opengeo_api.canonical_resources import update_projection
+
+            await update_projection(transaction, context, dataset_id, version + 1, candidate,
+                                    previous=previous)
             return self._knowledge_response(dataset, row)
 
         return await self._run(context, operation)
 
+    async def _authorize_evidence_archive(
+        self,
+        transaction: TenantTransaction,
+        context: TenantContext,
+        project_id: UUID,
+        session_id: UUID,
+    ) -> None:
+        from opengeo_api.archive_manifest_records import ArchiveManifestRepository
+        from opengeo_api.archive_uploads import ArchiveUploadRepository
+
+        try:
+            await ArchiveManifestRepository(ArchiveUploadRepository(self))._authorize(
+                transaction, context, project_id, session_id
+            )
+        except (IngestionAccessDenied, IngestionNotFound, IngestionConflict) as error:
+            raise CameraEvidenceAccessDenied("Archive evidence is unavailable") from error
+
     @staticmethod
     def _knowledge_response(dataset: Dataset, row: tuple[Any, ...] | None) -> dict[str, Any]:
+        from opengeo_api.ontology import suggestion_reviews
+
+        document = ((json.loads(row[1]) if isinstance(row[1], str) else row[1])
+                    if row else empty_knowledge())
         return {
             "dataset_id": dataset.dataset_id,
             "version": row[0] if row else 0,
-            "document": row[1] if row else empty_knowledge(),
+            "document": document,
+            "suggestion_reviews": suggestion_reviews(document),
             "created_by": row[2] if row else None,
             "created_at": row[3] if row else None,
             "can_edit": dataset.capabilities.edit,
@@ -1490,6 +1695,8 @@ class PostgresIngestionRepository:
                 await self._check_staged_target(
                     transaction, context, project_id, staged_target, draft.format, roles
                 )
+            if draft.purpose == "ingest":
+                await self._require_ingest_admission(transaction, lock=False)
 
         await self._run(context, preauthorize)
         dataset_id = staged_target[0] if staged_target else uuid4()
@@ -1522,6 +1729,8 @@ class PostgresIngestionRepository:
         async def create(transaction: TenantTransaction) -> Dataset:
             roles = await self._project_roles(transaction, context, project_id)
             self._require(Action.DATASET_UPLOAD, roles)
+            if draft.purpose == "ingest":
+                await self._require_ingest_admission(transaction, lock=True)
             if staged_target:
                 await transaction.fetch_one(
                     "SELECT id FROM app.datasets WHERE organization_id=%s AND id=%s FOR UPDATE",
@@ -1773,6 +1982,12 @@ class PostgresIngestionRepository:
                     None,
                     roles,
                 )
+            if (
+                intent.state != "completed"
+                and intent.purpose == "ingest"
+                and intent.expires_at > datetime.now(UTC)
+            ):
+                await self._require_ingest_admission(transaction, lock=False)
             return intent
 
         intent = await self._run(context, load)
@@ -1809,6 +2024,8 @@ class PostgresIngestionRepository:
             if expiry is None or expiry[0] is not True:
                 raise IngestionConflict("upload_expired")
             self._verify_stored_object(locked, stored)
+            if locked.purpose == "ingest":
+                await self._require_ingest_admission(transaction, lock=True)
             await transaction.fetch_one(
                 """
                 SELECT id
@@ -1979,6 +2196,32 @@ class PostgresIngestionRepository:
             )
 
         return await self._run(context, complete)
+
+    async def _require_ingest_admission(
+        self, transaction: TenantTransaction, *, lock: bool
+    ) -> None:
+        row = await transaction.fetch_one("SELECT app.shared_ingest_admission(%s)", (lock,))
+        value = row[0] if row else None
+        reasons = {
+            "ready",
+            "runtime_not_configured",
+            "runtime_not_ready",
+            "runtime_disabled",
+            "runtime_limits_invalid",
+            "runtime_window_unavailable",
+            "runtime_binding_changed",
+            "runtime_budget_exhausted",
+        }
+        if (
+            not isinstance(value, dict)
+            or type(value.get("ready")) is not bool
+            or not isinstance(value.get("reason"), str)
+            or value["reason"] not in reasons
+            or value["ready"] != (value["reason"] == "ready")
+        ):
+            raise IngestionStoreUnavailable("shared worker admission status is unavailable")
+        if not value["ready"]:
+            raise IngestionProcessingHeld("ingest")
 
     async def _existing_completion(
         self,
@@ -2194,9 +2437,12 @@ class PostgresIngestionRepository:
         project_relation: str = "app.project_datasets project_dataset",
         *,
         catalog_count: bool = False,
+        source_folders: bool = False,
+        distinct_datasets: bool = False,
     ) -> str:
-        return f"""
-            SELECT dataset.id, project_dataset.project_id, dataset.name,
+        distinct = " DISTINCT ON (dataset.id)" if distinct_datasets else ""
+        sql = f"""
+            SELECT{distinct} dataset.id, project_dataset.project_id, dataset.name,
                    dataset.description, dataset.classification::text,
                    dataset.source_type::text, dataset.format::text,
                    dataset.status::text, dataset.owner_user_id,
@@ -2249,7 +2495,9 @@ class PostgresIngestionRepository:
                     WHERE observation.value->>'subject' = 'resource'
                       AND observation.value->>'property' = 'https://opengeo.tools/ns/arcgisLayerMetadata'
                     ORDER BY observation.ordinal DESC LIMIT 1),
-                   {"count(*) OVER ()" if catalog_count else "NULL::bigint"}
+                   {"count(*) OVER ()" if catalog_count else "NULL::bigint"},
+                   app.catalog_default_info(dataset.id),
+                   source_revision.catalog_url
             FROM app.datasets dataset
             JOIN {project_relation}
               ON project_dataset.organization_id = dataset.organization_id
@@ -2266,10 +2514,16 @@ class PostgresIngestionRepository:
               ON caller_permission.organization_id = dataset.organization_id
              AND caller_permission.dataset_id = dataset.id
              AND caller_permission.user_id = app.current_user_id()
+            CROSS JOIN LATERAL (
+              SELECT app.effective_project_role(project_dataset.project_id)::text AS role
+            ) caller_project_membership
             LEFT JOIN LATERAL (
               SELECT revision.version_number, revision.verification_state::text,
-                     revision.created_at
+                     revision.created_at, {CATALOG_URL_SQL} AS catalog_url
               FROM app.external_source_revisions revision
+              LEFT JOIN app.external_sources source
+                ON source.organization_id=revision.organization_id
+                AND source.dataset_id=revision.dataset_id
               WHERE revision.organization_id = dataset.organization_id
                 AND revision.dataset_id = dataset.id
               ORDER BY revision.version_number DESC LIMIT 1
@@ -2281,10 +2535,15 @@ class PostgresIngestionRepository:
                 AND revision.dataset_id = dataset.id
               ORDER BY revision.version_number DESC LIMIT 1
             ) knowledge ON true
-            CROSS JOIN LATERAL (
-              SELECT app.effective_project_role(project_dataset.project_id)::text AS role
-            ) caller_project_membership
         """
+
+        if source_folders:
+            sql = (
+                "SELECT project_dataset.project_id, source_revision.catalog_url, "
+                "dataset.source_type::text, count(DISTINCT dataset.id), max(dataset.updated_at) "
+                + sql[sql.index("FROM app.datasets dataset"):]
+            )
+        return sql
 
     @staticmethod
     def _dataset(row: tuple[Any, ...], project_roles: Roles) -> Dataset:
@@ -2300,7 +2559,9 @@ class PostgresIngestionRepository:
             spatial_search_available=cast(bool, row[25]) if len(row) > 25 else None,
             preservation_summary=cast(dict[str, Any], row[26]) if len(row) > 26 else None,
             source_spatial_metadata=cast(dict[str, Any] | None, row[27]) if len(row) > 27 else None,
+            catalog_source=source_reference(row[30], str(row[5])) if len(row)>30 else None,
             catalog_match_count=cast(int | None, row[28]) if len(row) > 28 else None,
+            catalog_default=cast(dict[str, Any] | None, row[29]) if len(row) > 29 else None,
             dataset_id=cast(UUID, row[0]),
             project_id=cast(UUID, row[1]),
             name=cast(str, row[2]),

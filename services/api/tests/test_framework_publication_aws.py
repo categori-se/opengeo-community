@@ -1071,3 +1071,68 @@ def test_inventory_excludes_withdrawn_aliases_before_reads_and_preserves_other_o
     assert storage._read.await_count == len(retained)
     storage._listing.assert_awaited_once_with("public", prefix)
     request.assert_not_awaited()
+
+
+def test_graph_is_withdrawn_with_native_html_and_current_inherited_copy():
+    from copy import deepcopy
+
+    from opengeo_api.framework_publication_aws import _withdrawal_objects
+    from opengeo_api.publication_graph import GRAPH_SCHEMA, manifest_entry
+
+    claim = native_withdrawal_fixture()
+    graph = manifest_entry(
+        claim["mount_path"].lstrip("/") + "opengeo-release.json",
+        {"schemaVersion": GRAPH_SCHEMA, "namespace": claim["target_prefix"], "files": []},
+    )
+    claim["target_plan"]["files"].append(graph)
+    current = deepcopy(graph)
+    claim["current_release_plan"]["files"].append(current)
+    objects = _withdrawal_objects(claim)
+    assert len([item for item in objects if item["key"].endswith("opengeo-release.json")]) == 2
+    current["checksumSha256"] = "0" * 64
+    with pytest.raises(PublicationConflict, match="graph"):
+        _withdrawal_objects(claim)
+
+
+def test_managed_graph_write_is_conditional_exact_and_reconciles_prior_committed_bytes():
+    import asyncio
+
+    from opengeo_api.publication_graph import GRAPH_SCHEMA, manifest_entry
+
+    prefix = "releases/framework-00000000-0000-0000-0000-000000000001"
+    entry = manifest_entry(
+        "opengeo-release.json", {"schemaVersion": GRAPH_SCHEMA, "namespace": prefix, "files": []}
+    )
+
+    class Peer:
+        def __init__(self):
+            self.objects = {}
+            self.puts = 0
+
+        async def request(self, service, method, path, *, headers=None, body=b"", **options):
+            assert service == "s3"
+            if method == "PUT":
+                self.puts += 1
+                assert headers["if-none-match"] == "*"
+                if path in self.objects:
+                    return 412, {}, b""
+                self.objects[path] = (dict(headers), body)
+                return 200, {}, b""
+            assert method == "GET"
+            saved, content = self.objects[path]
+            return 200, saved, content
+
+    async def scenario():
+        peer = Peer()
+        storage = S3PublicationStorage(peer, "private-source", "public-bucket", private_origin=True)
+        await storage.apply("public-bucket", prefix, entry)
+        await storage.apply("public-bucket", prefix, entry)  # Lost PUT reply/readback only.
+        assert peer.puts == 2 and len(peer.objects) == 1
+        path = next(iter(peer.objects))
+        headers, body = peer.objects[path]
+        peer.objects[path] = (headers, body + b"corrupt")
+        with pytest.raises(PublicationConflict, match="written_graph_mismatch"):
+            await storage.apply("public-bucket", prefix, entry)
+        assert peer.objects[path][1] == body + b"corrupt"  # No replacement after 412.
+
+    asyncio.run(scenario())

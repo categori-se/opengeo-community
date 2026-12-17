@@ -1,0 +1,51 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": "opengeo.layer.1.0.0",
+      "default": "opengeo.layer.1.0.0",
+      "title": "Schemaversion",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "dataMode": {
+      "default": "live_unpinned",
+      "enum": [
+        "live_unpinned",
+        "retained"
+      ],
+      "title": "Datamode",
+      "type": "string"
+    },
+    "datasetVersionId": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Datasetversionid"
+    },
+    "presentation": {
+      "additionalProperties": true,
+      "title": "Presentation",
+      "type": "object"
+    }
+  },
+  "required": [
+    "title"
+  ],
+  "title": "LayerDefinition",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://opengeo.tools/schemas/opengeo-layer-1.0.0.schema.json"
+}

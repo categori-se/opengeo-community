@@ -1,0 +1,406 @@
+{
+  "$defs": {
+    "AttributeField": {
+      "additionalProperties": false,
+      "properties": {
+        "fieldId": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Fieldid",
+          "type": "string"
+        },
+        "sourceName": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Sourcename",
+          "type": "string"
+        },
+        "sourcePath": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sourcepath"
+        },
+        "labels": {
+          "additionalProperties": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "maxProperties": 32,
+          "title": "Labels",
+          "type": "object"
+        },
+        "nativeType": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Nativetype"
+        },
+        "logicalType": {
+          "enum": [
+            "string",
+            "integer",
+            "number",
+            "boolean",
+            "date",
+            "datetime",
+            "geometry",
+            "object",
+            "array",
+            "unknown"
+          ],
+          "title": "Logicaltype",
+          "type": "string"
+        },
+        "definition": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Definition"
+        },
+        "definitionStatus": {
+          "enum": [
+            "source_defined",
+            "curator_defined",
+            "inferred",
+            "unknown"
+          ],
+          "title": "Definitionstatus",
+          "type": "string"
+        },
+        "semanticConcept": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Semanticconcept"
+        },
+        "roles": {
+          "items": {
+            "enum": [
+              "identifier",
+              "join_key",
+              "label",
+              "category",
+              "measure",
+              "timestamp",
+              "geometry",
+              "other"
+            ],
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Roles",
+          "type": "array"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Unit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "codeListReference": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Codelistreference"
+        },
+        "nullSentinelDefinitions": {
+          "items": {
+            "$ref": "#/$defs/Sentinel"
+          },
+          "maxItems": 16,
+          "title": "Nullsentineldefinitions",
+          "type": "array"
+        },
+        "referencePeriod": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Referenceperiod"
+        },
+        "geographicGrain": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Geographicgrain"
+        },
+        "denominator": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Denominator"
+        },
+        "aggregation": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Aggregation"
+        },
+        "joinCompatibility": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Joincompatibility"
+        },
+        "constraintsReference": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Constraintsreference"
+        },
+        "normalization": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Normalization"
+        },
+        "evidence": {
+          "items": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 16,
+          "title": "Evidence",
+          "type": "array"
+        }
+      },
+      "required": [
+        "fieldId",
+        "sourceName",
+        "nativeType",
+        "logicalType",
+        "definitionStatus"
+      ],
+      "title": "AttributeField",
+      "type": "object"
+    },
+    "Sentinel": {
+      "additionalProperties": false,
+      "properties": {
+        "sourceValue": {
+          "title": "Sourcevalue"
+        },
+        "meaning": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Meaning",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sourceValue",
+        "meaning"
+      ],
+      "title": "Sentinel",
+      "type": "object"
+    },
+    "Unit": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Code",
+          "type": "string"
+        },
+        "scheme": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scheme"
+        },
+        "quantity": {
+          "anyOf": [
+            {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quantity"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "Unit",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "profileVersion": {
+      "const": "1.0.0",
+      "title": "Profileversion",
+      "type": "string"
+    },
+    "sourceSchemaIdentity": {
+      "maxLength": 2048,
+      "minLength": 1,
+      "title": "Sourceschemaidentity",
+      "type": "string"
+    },
+    "retainedSchemaReference": {
+      "anyOf": [
+        {
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Retainedschemareference"
+    },
+    "schemaSha256": {
+      "anyOf": [
+        {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Schemasha256"
+    },
+    "fields": {
+      "items": {
+        "$ref": "#/$defs/AttributeField"
+      },
+      "maxItems": 64,
+      "title": "Fields",
+      "type": "array"
+    },
+    "complete": {
+      "default": true,
+      "title": "Complete",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "profileVersion",
+    "sourceSchemaIdentity",
+    "fields"
+  ],
+  "title": "AttributeProfile",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://opengeo.tools/schemas/attribute-schema-profile-1.0.0.schema.json"
+}

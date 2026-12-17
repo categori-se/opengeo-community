@@ -5,6 +5,24 @@ It identifies source, without assigning a binary release version or implying
 that every installation runs this revision. Operators retain and verify the
 exact revision and configuration they deploy.
 
+The source update adds canonical Catalog identity and durable source intake,
+version-pinned viewer/Publication graphs, scoped Project-summary reuse and retained
+session protections. Downloadable maps now share configurable title/notes, layouts,
+panels, dimensions and named camera views across HTML, developer ZIP and publishing
+source ZIP. Consumers can override each instance without rebuilding the edition.
+See [map exports](docs/map-exports.md) and [Catalog/intake](docs/catalog-intake.md).
+
+These tools and security fixes remain part of the full Apache-2.0 Community
+edition. Paid hosting, integration, consultancy and support concern operation and
+professional services for the same software. No paid export entitlement is added.
+
+Focused checks cover the selected API/source behavior and browser contracts;
+existing native/isolated/offline and source-ZIP evidence is retained. Fresh
+installation and a new signed-in export/publishing journey remain unverified.
+Server-hosted viewer generations keep their pinned historical contracts. This
+source update does not publish a registry package or distribute hosted accounts,
+customer data, operator bindings or production deployment receipts.
+
 The December 1 source update includes Framework Site & pages controls, browser-local
 demo adapters, productive publication chunk continuation, and the optional event
 gate for existing SQS consumers. The gate runtime and configuration contract are

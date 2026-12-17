@@ -5,7 +5,7 @@ const PREVIEW_SOURCES = new Set(["arcgis", "wfs", "wms", "imageserver", "mapserv
 let previewSequence = 0;
 
 // Catalog listing is metadata-only. The source and provider are read after a deliberate click.
-export function CatalogResourceMapAction({dataset, adapter, load = null, beforeOpen = null, renderMap}) {
+export function CatalogResourceMapAction({dataset, adapter, load = null, beforeOpen = null, renderMap, reusableLayer = null}) {
   const managed = canPreviewCatalogManagedVector(dataset, adapter);
   if (!managed && (dataset.status !== "active" || !dataset.capabilities?.read || !dataset.projectId
     || !PREVIEW_SOURCES.has(dataset.sourceType) || typeof adapter?.getSource !== "function")) return null;
@@ -27,6 +27,8 @@ export function CatalogResourceMapAction({dataset, adapter, load = null, beforeO
     sourceVersion: managed ? dataset.currentVersionNumber : dataset.preservationSummary?.sourceVersion ?? null,
     ...(managed ? {datasetVersionId: dataset.currentVersionId} : {})
   };
+  if(reusableLayer){record.reusableLayer=reusableLayer;record.title=reusableLayer.definition.title;
+    if(reusableLayer.definition.datasetVersionId)record.datasetVersionId=reusableLayer.definition.datasetVersionId;}
   let loadPreview = load ?? createCatalogPreviewLoader({adapter});
   let loaded = false, preview = null, disposed = false, attemptNumber = 0, activeAttempt = null, retryReady = false;
   const current = attempt => !disposed && activeAttempt === attempt && attempt.id === attemptNumber && !attempt.controller.signal.aborted;

@@ -6,7 +6,7 @@ This shared module is licensed under Apache-2.0; see LICENSE and NOTICE. Its app
 
 It defines the following boundaries:
 
-- collaboration: workspaces, clients, teams, projects, notebooks, explicit grants, inheritance, expiry, revocation, deny overrides, and explainable access decisions;
+- collaboration: workspaces, clients, teams, projects, engagements, notebooks, explicit grants, inheritance, expiry, revocation, deny overrides, and explainable access decisions;
 - repository: self-owned logical repositories, external source references, capture modes, immutable artifact references, checksums, and provenance-safe adapter descriptors.
 - demo: immutable seeds, verified UTC visitor partitions, server-authoritative quotas, disposable overlays, no uploads, and a reviewed MassGIS-only public data boundary;
 - source manifest: exact MassGIS attribution, official URLs, rights/technical review, limitations, versions or snapshot digests, and an explicit runtime-egress allowlist;
@@ -19,6 +19,16 @@ It defines the following boundaries:
 - releases: pinned input editions, exact output manifests, separately reviewed public projections and append-only availability events.
 - collections: authorized metadata exchange with qualified Collection identity, descriptive owner principal, explicit contexts, audience intent and ordered independently governed target references.
 - documents: exact immutable document versions with full-object or fixed-part SHA256 integrity and bounded complete-byte verification.
+
+## Restricted engagement resources (alpha.11)
+
+The additive `engagement` resource type requires an explicit project and owner,
+restricted inheritance and disabled public links. Project/account relationships
+alone confer no engagement authority. JavaScript, Python and the portable
+conformance corpus retain the same exact-resource grant behavior. Professional
+responsibility, authenticated invitation acceptance, source authorization and
+persistence remain application-adapter responsibilities; the contract enum does
+not supply them.
 
 ## Notebook authorship and ownership (alpha.9)
 
@@ -78,7 +88,7 @@ protocol collections and archive custody use distinct app profiles.
 
 The package intentionally contains no credentials, signed URLs, cloud-account identifiers, customer data, billing rules, hosted-service endpoints, or deployment-specific super-user identities. A source record may retain an opaque `connection_ref`; the private adapter resolves that reference to credentials at runtime.
 
-The package is temporarily marked `private` so it cannot be published accidentally while repository placement and licensing are decided. The source is structured as a standalone package so a reviewed public release can later replace the vendored copies without changing its API.
+The standalone source is public under Apache-2.0. The package retains `private: true` to prevent accidental registry publication. Applications may retain reviewed vendored copies; source publication does not share credentials, grants or hosted operation.
 
 ## Core hierarchy
 
@@ -161,7 +171,7 @@ An input has `input_id`, an immutable `reference`, `role` (`source`, `build`, `c
 
 `createPublicationAvailabilityEvent` retains a separate immutable event chain. An initial `available` event can be followed by `withdrawn`, renewed availability or terminal `revoked`; exact prior event references and consecutive sequences prevent history replacement. Withdrawal/revocation requires a reason. Events do not perform storage or access changes; serving adapters must enforce them under their own current authorization and provider preconditions. Release contents remain pinned even when availability changes.
 
-The [version-1 release schema](schemas/releases.schema.json) describes strict JSON wire shapes. Runtime validation also enforces matching scope, unique IDs, attribution/input integrity, safe URL parsing, portable-data bounds, exact digest review binding and event-chain continuity. [Shared fixtures](test/releases-fixtures.json) exercise compatible wire/runtime acceptance; semantic tests additionally cover stale reviews, private-lineage disclosure and withdrawal without rewriting history. Applications retain their own compilers, access rules, provider bindings and release decisions. Package placement/licensing remain private pending review.
+The [version-1 release schema](schemas/releases.schema.json) describes strict JSON wire shapes. Runtime validation also enforces matching scope, unique IDs, attribution/input integrity, safe URL parsing, portable-data bounds, exact digest review binding and event-chain continuity. [Shared fixtures](test/releases-fixtures.json) exercise compatible wire/runtime acceptance; semantic tests additionally cover stale reviews, private-lineage disclosure and withdrawal without rewriting history. Applications retain their own compilers, access rules, provider bindings and release decisions. The source is public under Apache-2.0; registry publication and app-specific operation remain separate.
 
 ## Project business context (alpha.5)
 
@@ -182,3 +192,7 @@ server-owned project creation consume this contract. Unscoped legacy Workspace
 projects retain their unknown scope; they cannot acquire business associations
 until their owning workspace is explicit. Full organization/client lifecycle,
 collection contracts and cross-app identity mappings remain to implement.
+
+## Resource pools
+
+The `./resource-pools` export validates explicit Account/workspace capacity, sponsorship, periods and units. `assertPoolAllocation` validates a Project, Team or Collection allocation without granting resource permission. `proposePoolReservation` returns a revisioned reservation proposal; an owning writer must commit it atomically with an idempotent request receipt and implement release/settlement. The pure contract supplies no persistence or cross-Project accounting service. Strategy slots, storage bytes, compute milliseconds, delivery bytes, AI cost and experiment capital remain separate pool types.

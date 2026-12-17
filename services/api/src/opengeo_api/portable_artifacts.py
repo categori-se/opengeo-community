@@ -125,3 +125,58 @@ def validate_portable_origin(
         != sha256(canonical_json_bytes(definition)).hexdigest()
     ):
         raise ValueError("artifact_saved_origin_mismatch")
+    validate_layer_selections(manifest, definition)
+
+
+def validate_layer_selections(manifest: dict[str, Any], definition: dict[str, Any]) -> None:
+    """Bind declared logical/canonical selections to the authorized saved version."""
+    selections = manifest.get("layerSelections")
+    if selections is None:  # Historical snapshots retain their existing contract.
+        return
+    if not isinstance(selections, list) or not 1 <= len(selections) <= 64:
+        raise ValueError("artifact_layer_selections_invalid")
+    bindings = definition.get("extensions", {}).get("opengeoLayerBindings", {})
+    style_references = {
+        item["layerId"]: item["reference"] for item in manifest.get("styleDependencies", [])
+    }
+    seen = set()
+    for item in selections:
+        if (
+            not isinstance(item, dict)
+            or set(item)
+            != {
+                "layerId",
+                "datasetId",
+                "datasetVersionId",
+                "sourceRevision",
+                "reusableLayer",
+                "styleReference",
+                "representationMode",
+            }
+            or not isinstance(item["layerId"], str)
+            or not 1 <= len(item["layerId"]) <= 200
+            or item["layerId"] in seen
+        ):
+            raise ValueError("artifact_layer_selections_invalid")
+        seen.add(item["layerId"])
+        if any(
+            item[key] is not None
+            and (not isinstance(item[key], str) or not 1 <= len(item[key]) <= 200)
+            for key in ("datasetId", "datasetVersionId", "sourceRevision")
+        ):
+            raise ValueError("artifact_layer_selections_invalid")
+        # The originating Project is lineage, not an assertion that an unsaved
+        # snapshot has the same content/presentation. Only canonical bindings
+        # claim an exact saved relationship; unbound selections preserve unknowns.
+        binding = item["reusableLayer"]
+        if (
+            (binding is not None
+            and (
+                binding != bindings.get(item["layerId"])
+                or not isinstance(binding, dict)
+                or item["datasetId"] != binding.get("datasetId")
+            ))
+            or item["styleReference"] != style_references.get(item["layerId"])
+            or item["representationMode"] not in {"embedded_snapshot", "live_unpinned"}
+        ):
+            raise ValueError("artifact_layer_selections_mismatch")

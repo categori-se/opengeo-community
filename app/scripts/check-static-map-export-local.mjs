@@ -19,6 +19,8 @@ if (process.env.OPEN_GEO_DEVELOPER_EXPORT === "1" || process.env.OPEN_GEO_FIGURE
 
 async function checkDeveloperBundle() {
   const figureMode = process.env.OPEN_GEO_FIGURE_EXPORT === "1";
+  const dialogOnly = process.env.OPEN_GEO_EXPORT_DIALOG_ONLY === "1";
+  assert(!dialogOnly || !figureMode, "Choose one export dialog scope");
   const nativeControls = process.env.OPEN_GEO_NATIVE_CONTROL_CHECK === "1";
   const limits = nativeControls ? {GETs:40,bytes:12*1024*1024,seconds:30} : {GETs:figureMode?120:180,bytes:24*1024*1024,seconds:90};
   const {resolve, dirname} = await import("node:path");
@@ -28,8 +30,8 @@ async function checkDeveloperBundle() {
   const runtime = {};
   for (const name of ["maplibre-gl.js", "maplibre-gl.css", "LICENSE.txt"]) runtime[name] = await readFile(resolve(runtimeRoot, name));
   runtime["native-map-view.txt"] = Buffer.from(await nativeProjectViewRuntime());
+  runtime["studio.css"] = await readFile(new URL("../src/style.css", import.meta.url));
   if (figureMode) {
-    runtime["studio.css"] = await readFile(new URL("../src/style.css", import.meta.url));
     const {readdir} = await import("node:fs/promises"), themeRoot=resolve(runtimeRoot,"../_observablehq");
     const themes=(await readdir(themeRoot)).filter(name=>/^theme-.*\.css$/.test(name));assert.equal(themes.length,1);
     runtime["theme.css"]=await readFile(resolve(themeRoot,themes[0]));
@@ -49,17 +51,29 @@ async function checkDeveloperBundle() {
     style: {fill: "#418fbb", circleColor: "#c8353d"}, labels: {}, attribution: "Original synthetic survey", metadata: {curated: {attribution: "Curated synthetic survey"}}, curatedAttribution: "Curated synthetic survey"}));
   const authorBundle = await build({stdin: {resolveDir: new URL("../", import.meta.url).pathname, contents: `
     import {openStaticMapExport} from './src/components/StaticMapExport.js';
+    ${dialogOnly ? "import {createMapLayout} from './src/lib/mapViewLayout.js';" : ''}
     ${figureMode ? "import {ProjectPrintEditor} from './src/components/ProjectPrintEditor.js';" : ""}
     const style=${JSON.stringify(style)}, layers=${JSON.stringify(layers)};
     const handles=new Map(layers.map(layer=>[layer.layerId,{sourceId:layer.layerId,layerIds:${nativeControls ? "layer.layerId==='boundary'?['boundary','boundary-outline']:[layer.layerId]" : "[layer.layerId]"}}]));
-    const map=new maplibregl.Map({container:'map',style,center:[0,0],zoom:12,preserveDrawingBuffer:true});
+    const map=${dialogOnly ? `{getStyle:()=>style,getCenter:()=>({lng:0,lat:0}),getZoom:()=>12,getPitch:()=>0,getBearing:()=>0,on:(_type,fn)=>queueMicrotask(fn)}` : `new maplibregl.Map({container:'map',style,center:[0,0],zoom:12,preserveDrawingBuffer:true})`};
     map.on('load',()=>{document.querySelector('button').disabled=false;});
     document.querySelector('button').onclick=()=>openStaticMapExport({map,layers,handles,title:'Field survey',initialMode:'offline',
+      views:[{id:'detail',title:'Survey detail',camera:{center:[0.004,0],zoom:13,pitch:0,bearing:0}}],
       download:()=>{throw Error('Unexpected HTML action');},downloadBundle:blob=>{
         const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='field-survey.developer.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
       },downloadPublication:blob=>{
         const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='field-survey.publication-source.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
       },publicationHref:'https://studio.opengeo.tools/workspaces?view=publishing'});
+    ${dialogOnly ? `
+      window.showDarkLayout=async()=>{
+        document.querySelector('dialog').close();document.body.style.background='#202020';document.body.style.color='#eee';
+        const controls=document.createElement('section'),button=document.createElement('button'),select=document.createElement('select');
+        button.textContent='Reset view';const option=document.createElement('option');option.textContent='Named view';select.append(option);controls.append(button,select);
+        const map=document.createElement('div');map.style.height='64px';
+        const sources=document.createElement('p');sources.textContent='Local source fixture';
+        const view=createMapLayout({components:{map,sources,controls}});view.id='dark-layout';document.body.replaceChildren(view);await view.ready;
+      };
+    ` : ''}
     ${figureMode ? `
       const workbench=document.createElement('section');workbench.append(document.getElementById('map'));
       const record={id:'local-figure-map',projectId:'local-figure-map',version:1,name:'Field survey',definition:{layers,mapViews:[{center:[0,0],zoom:12,pitch:0,bearing:0}],extensions:{}}};
@@ -89,7 +103,7 @@ async function checkDeveloperBundle() {
       assert.ok(elapsed() <= limits.seconds, "Cumulative browser time boundary");
       assert.equal(request.method(), "GET");assert.equal(request.headers().authorization, undefined);assert.equal(request.headers().cookie, undefined);
       if (url.origin === author) {
-        if (url.pathname === "/") return fulfill(route, '<!doctype html><link rel="stylesheet" href="/export-runtime/maplibre-gl.css">'+(figureMode ? '<link rel="stylesheet" href="/export-runtime/theme.css"><link rel="stylesheet" href="/export-runtime/studio.css">' : '')+'<button disabled>Export map</button><div id="map" style="height:550px"></div><script src="/export-runtime/maplibre-gl.js"></script><script type="module" src="/author.mjs"></script>', "text/html");
+        if (url.pathname === "/") return fulfill(route, '<!doctype html><link rel="stylesheet" href="/export-runtime/maplibre-gl.css">'+'<link rel="stylesheet" href="/export-runtime/studio.css">'+(figureMode ? '<link rel="stylesheet" href="/export-runtime/theme.css">' : '')+'<button disabled>Export map</button><div id="map" style="height:550px"></div>'+(dialogOnly ? '' : '<script src="/export-runtime/maplibre-gl.js"></script>')+'<script type="module" src="/author.mjs"></script>', "text/html");
         if (url.pathname === "/author.mjs") return fulfill(route, authorBundle.outputFiles[0].contents, "text/javascript");
         const name = url.pathname.replace("/export-runtime/", "");
         if (runtime[name]) return fulfill(route, runtime[name], name.endsWith(".css") ? "text/css" : name.endsWith(".js") ? "text/javascript" : "text/plain");
@@ -109,9 +123,38 @@ async function checkDeveloperBundle() {
       const receipt={status:'passed-local-figure-handoff-browser',...outcome,softwareGETs:prior.softwareGETs+requests.length,softwareBytes,elapsedSeconds:elapsed(),externalRequests:0,errors,browserClosed:cleanClose,deployed:false};
       await writeFile(resolve(output,'browser-receipt.json'),JSON.stringify(receipt,null,2)+'\n');console.log(JSON.stringify(receipt));return;
     }
+    await page.setViewportSize({width:390,height:844});
     await page.getByRole("button", {name: "Export map"}).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Format", {exact: true}).selectOption("developer");
+    await dialog.getByLabel('Map title', {exact:true}).fill('Exported survey');
+    await dialog.getByLabel('Reading notes', {exact:true}).fill('Author reading notes.');
+    await dialog.getByLabel('Map layout', {exact:true}).selectOption('map-first');
+    await dialog.getByLabel('Map height (pixels)', {exact:true}).fill('420');
+    await dialog.getByLabel('Opening view', {exact:true}).selectOption('detail');
+    await dialog.getByLabel('Reading notes panel', {exact:true}).selectOption('show');
+    assert.equal(await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth),true,'Export options must fit the phone dialog');
+    await page.screenshot({path:resolve(output,'export-dialog-phone.png')});
+    if(dialogOnly) {
+      assert.notEqual(await dialog.evaluate(element=>getComputedStyle(element).backgroundColor),'rgba(0, 0, 0, 0)');
+      await page.evaluate(()=>showDarkLayout());
+      const colors=await page.locator('#dark-layout').evaluate(element=>{
+        const button=getComputedStyle(element.querySelector('button')),option=getComputedStyle(element.querySelector('option'));
+        return {button:button.color,buttonBackground:button.backgroundColor,host:getComputedStyle(document.body).backgroundColor,option:option.color,optionBackground:option.backgroundColor};
+      });
+      const luminance=color=>{const rgb=color.match(/[0-9.]+/g).slice(0,3).map(value=>Number(value)/255).map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4);return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];};
+      const contrast=(a,b)=>{const values=[luminance(a),luminance(b)].sort((a,b)=>b-a);return (values[0]+.05)/(values[1]+.05);};
+      assert(contrast(colors.button,colors.buttonBackground==='rgba(0, 0, 0, 0)'?colors.host:colors.buttonBackground)>=4.5);
+      assert(contrast(colors.option,colors.optionBackground)>=4.5);
+      await page.screenshot({path:resolve(output,'dark-host-controls.png')});
+      assert.deepEqual(errors,[]);await browser.close();browser=null;cleanClose=true;
+      if(prior.status==='passed-native-developer-bundle-local')await writeFile(resolve(output,'browser-functional-receipt.json'),JSON.stringify(prior,null,2)+'\n');
+      const receipt={status:'passed-export-dialog-fallback-local',scope:'390px actual dialog/CSS only; renderer is an offline peer. Prior functional journey remains in browser-functional-receipt.json.',
+        priorFunctionalReceipt:'browser-functional-receipt.json',phoneExportDialogNoHorizontalOverflow:true,opaqueDialogBackground:true,darkHostControlContrast:true,
+        softwareGETs:prior.softwareGETs+requests.length,softwareBytes,elapsedSeconds:elapsed(),externalRequests:0,errors,browserClosed:cleanClose,deployed:false};
+      await writeFile(resolve(output,'browser-receipt.json'),JSON.stringify(receipt,null,2)+'\n');console.log(JSON.stringify(receipt));return;
+    }
+    await page.setViewportSize({width:1000,height:760});
     const downloadButton = dialog.getByRole("button", {name: "Download developer ZIP"});assert.equal(await downloadButton.isDisabled(), true);
     await dialog.getByRole("checkbox", {name: /I have reviewed/}).check();
     const downloadPromise = page.waitForEvent("download");await downloadButton.click();
@@ -124,7 +167,11 @@ async function checkDeveloperBundle() {
     const manifest = JSON.parse(bundled.get("manifest.json"));assert.equal(manifest.fullyOffline, true);
     for (const file of manifest.files) {assert.equal(bundled.get(file.path).length, file.bytes);assert.equal(createHash("sha256").update(bundled.get(file.path)).digest("hex"), file.checksumSha256);}
     const preview = await context.newPage();await preview.goto(`${host}/edition/preview.html`);await preview.getByRole("status").filter({hasText: "Map ready"}).waitFor();
-    assert.equal(await preview.locator("iframe").count(), 0);await preview.screenshot({path: resolve(output, "native-preview.png")});
+    assert.equal(await preview.locator("iframe").count(), 0);
+    await preview.evaluate(()=>document.querySelector('.opengeo-native-map').ready);
+    assert.equal(await preview.locator('.og-map-panel[data-component=title] h2').innerText(),'Exported survey');
+    assert.equal(await preview.locator('.og-map-panel[data-component=notes]').isVisible(),true);
+    assert.equal(await preview.evaluate(()=>document.querySelector('.opengeo-native-map').getCamera().zoom),13);await preview.screenshot({path: resolve(output, "native-preview.png")});
     const observable = bundled.get("observable.md").toString().match(/```js\n([\s\S]*?)```/)[1].replace("https://YOUR-HOST.example/maps/your-edition/", `${host}/edition/`);
     const compiled = transpileJavaScript(parseJavaScript(observable, {path: "/index.md"}), {id: "native-map", path: "/index.md", resolveImport: name => name});
     const consumer = await build({stdin: {resolveDir: new URL("../", import.meta.url).pathname, contents: `
@@ -139,6 +186,9 @@ async function checkDeveloperBundle() {
     const article = await context.newPage();await article.goto(`${reader}/`);
     await article.evaluate(async () => {const {mount}=await import('/consumer.mjs');window.stopArticle=mount(document.querySelector('main'));});
     await article.waitForFunction(() => document.querySelector(".opengeo-native-map")?.map?.getLayer("sites"));
+    await article.evaluate(()=>document.querySelector('.opengeo-native-map').ready);
+    assert.equal(await article.locator('.og-map-panel[data-component=title] h2').innerText(),'Field survey');
+    assert.equal(await article.locator('.og-map-panel[data-component=notes]').isVisible(),false);
     const interaction = await article.evaluate(async () => {
       const view = document.querySelector(".opengeo-native-map");window.events=[];
       for (const type of ["camerachange", "selectionchange", "filterchange", "layerchange", "dispose"]) view.addEventListener(type, event => events.push({type, detail: event.detail}));
@@ -164,6 +214,21 @@ async function checkDeveloperBundle() {
     await article.evaluate(() => {stopArticle();});await article.locator(".opengeo-native-map").waitFor({state: "detached"});
     const eventTypes = await article.evaluate(() => events.map(event=>event.type));
     for (const type of ["selectionchange", "filterchange", "layerchange", "camerachange", "dispose"]) assert.ok(eventTypes.includes(type), type);
+    await article.evaluate(async origin => {
+      const {createView}=await import(origin+'/edition/iframe.mjs');
+      const html=await fetch(origin+'/edition/interactive.html',{credentials:'omit'}).then(response=>response.text());
+      window.isolatedMap=createView({html,title:'Isolated survey',width:390,height:700,layout:'map-first',components:{legend:false,inset:true},viewId:'detail'});
+      document.querySelector('main').append(isolatedMap);await isolatedMap.ready;
+    },host);
+    assert.equal(await article.locator('iframe').getAttribute('sandbox'),'allow-scripts');
+    assert.equal(await article.evaluate(()=>isolatedMap.getPresentation().title),'Isolated survey');
+    assert.equal(await article.evaluate(()=>isolatedMap.getLayoutState().effective.sources),true);
+    assert.equal(await article.evaluate(()=>isolatedMap.getLayoutState().size),'compact');
+    await article.evaluate(()=>isolatedMap.update({components:{legend:true},notes:'Consumer notes',viewId:'current'}));
+    assert.equal(await article.evaluate(()=>isolatedMap.getPresentation().notes),'Consumer notes');
+    assert.equal(await article.evaluate(async()=>{try{await isolatedMap.update({components:{sources:false}});return false;}catch{return true;}}),true);
+    await article.screenshot({path:resolve(output,'isolated-consumer.png')});
+    await article.evaluate(()=>isolatedMap.dispose());await preview.close();
     await context.setOffline(true);
     await article.evaluate(async origin => {
       const [{createView},{maplibre}]=await Promise.all([import(origin+'/edition/map.mjs'),import(origin+'/edition/runtime/maplibre.mjs')]);
@@ -171,14 +236,18 @@ async function checkDeveloperBundle() {
     }, host);
     await article.waitForFunction(() => window.offlineView.map.getLayer("sites"));
     await article.evaluate(() => offlineView.dispose());
-    const offline = await context.newPage();await offline.goto(`file://${resolve(output, "interactive.html")}`);
+    const offline = await context.newPage();await offline.goto(`file://${resolve(output, "interactive.html")}#layout=map-first&legend=hide&inset=show&view=detail&title=Fragment%20survey`);
     await offline.getByRole("status").filter({hasText: "Offline edition"}).waitFor();
+    assert.equal(await offline.locator('.og-map-panel[data-component=title] h2').innerText(),'Fragment survey');
+    assert.equal(await offline.locator('.og-map-panel[data-component=legend]').isVisible(),false);
+    assert.equal(await offline.locator('.og-map-panel[data-component=inset]').isVisible(),true);
     assert.equal(await offline.getByRole("checkbox").count(), 2);
     await offline.getByRole("checkbox", {name: "Study area"}).uncheck();
     assert.deepEqual(errors, []);
     await browser.close();browser=null;cleanClose=true;
     const receipt = {status: nativeControls ? "passed-native-grouped-visibility-controls" : "passed-native-developer-bundle-local", limits, actualDialogDownload: true, ZIPBytes: archive.length, fileHashes: manifest.files.length,
       groupedVisibilityControls: nativeControls,
+      phoneExportDialogNoHorizontalOverflow:true,configurableAuthorDefaults:true,namedViews:true,independentNativeAndIsolatedOverrides:true,fragmentOptions:true,requiredSourcesPreserved:true,
       nativePreview: true, crossOriginObservableFramework: true, hostFontAndColor: true, actualPointerSelection: true,
       filterVisibilityCameraEvents: eventTypes, nativeCachedOffline: true, standaloneHTMLNetworkDisabled: true,
       softwareGETs: prior.softwareGETs + requests.length, softwareBytes, elapsedSeconds: elapsed(), externalRequests: 0, errors,

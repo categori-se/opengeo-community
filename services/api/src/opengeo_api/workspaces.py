@@ -1222,6 +1222,24 @@ class PostgresWorkspaceRepository:
             validate_map_definition(definition, require_current=True)
         except ValueError as error:
             raise WorkspaceConflict("map_definition_invalid") from error
+        bindings = definition.get("extensions", {}).get("opengeoLayerBindings", {})
+        for occurrence_id, binding in bindings.items():
+            pinned = await transaction.fetch_one(
+                """SELECT definition FROM app.dataset_layer_revisions
+                WHERE organization_id=%s AND layer_id=%s AND dataset_id=%s AND version_number=%s""",
+                (context.organization_id, UUID(binding["layerId"]), UUID(binding["datasetId"]),
+                 binding["revision"]),
+            )
+            if pinned is None:
+                raise WorkspaceConflict("map_reusable_layer_unavailable")
+            resolved = pinned[0]
+            if isinstance(resolved, str):
+                resolved = json.loads(resolved)
+            if resolved.get("dataMode") == "retained":
+                occurrence = next(layer for layer in definition["layers"]
+                                  if layer["layerId"] == occurrence_id)
+                if occurrence.get("datasetVersionId") != resolved.get("datasetVersionId"):
+                    raise WorkspaceConflict("map_reusable_layer_data_version_mismatch")
         checked_styles: set[tuple[str, str, str, int, str, str, str]] = set()
         for layer in definition.get("layers", []):
             reference = layer.get("styleReference")

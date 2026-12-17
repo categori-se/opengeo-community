@@ -162,6 +162,12 @@ async def public_release_map(
     return response
 
 
+async def _selected_viewer(record: dict[str, Any]) -> Any:
+    from opengeo_api.viewer_versions import release_viewer
+
+    return release_viewer(record)
+
+
 @router.get("/public/organizations/{organization_id}/artifact-releases/{release_id}/module.mjs")
 async def public_release_module(
     organization_id: UUID,
@@ -170,12 +176,6 @@ async def public_release_module(
     download: bool = False,
     mode: Literal["iframe", "native"] = "iframe",
 ) -> Response:
-    from opengeo_api.project_module import (
-        NativePayloadUnsupported,
-        native_payload,
-        native_project_module,
-        project_module,
-    )
 
     headers = {**HEADERS, "Access-Control-Allow-Origin": "*", "Referrer-Policy": "no-referrer"}
     try:
@@ -185,6 +185,7 @@ async def public_release_module(
     except HTTPException as error:
         error.headers = {**(error.headers or {}), **headers}
         raise
+    generator = await execute_render(_selected_viewer(record))
     metadata = {
         key: record[key]
         for key in (
@@ -199,6 +200,8 @@ async def public_release_module(
     }
     metadata["html_sha256"] = target[12]
     metadata["scope"] = "reviewed-browser-snapshot"
+    if record.get("viewer_version", 1) >= 2:
+        metadata["layerSelections"] = target[13].get("layerSelections", [])
     origins = _portable_origins(target)
     if origins:
         metadata["network_required"] = True
@@ -217,8 +220,8 @@ async def public_release_module(
             "Host MapLibre/local-font support determines available labels."
         )
         try:
-            payload = native_payload(exact.body, target[13] if len(target) > 13 else {})
-        except NativePayloadUnsupported as error:
+            payload = generator.native_payload(exact.body, target[13] if len(target) > 13 else {})
+        except generator.NativePayloadUnsupported as error:
             raise HTTPException(
                 409,
                 {
@@ -228,9 +231,9 @@ async def public_release_module(
                 },
                 headers=headers,
             ) from error
-        module = native_project_module(payload, metadata)
+        module = generator.native_project_module(payload, metadata)
     else:
-        module = project_module(exact.body, metadata, public_origins=origins)
+        module = generator.project_module(exact.body, metadata, public_origins=origins)
     if len(module) > 4 * 1024 * 1024:
         raise HTTPException(413, "artifact_module_size_limit", headers=headers)
     return Response(module, media_type="text/javascript", headers=headers)
@@ -274,8 +277,13 @@ async def public_release_descriptor(
         "representation": "portable-map-html" if portable else "saved-map-image",
         "scope": "reviewed-browser-snapshot" if portable else "saved-map-image",
         "output": {"mediaType": target[10], "sizeBytes": target[11], "checksumSha256": target[12]},
+        "viewer": {
+            "version": record.get("viewer_version", 1),
+            "runtimeSha256": record.get("viewer_runtime_sha256"),
+        },
         "manifestSchemaVersion": manifest.get("schemaVersion"),
         "manifestChecksumSha256": manifest.get("manifestChecksumSha256"),
+        "layerSelections": manifest.get("layerSelections", []),
         "sources": [
             {
                 key: dependency[key]
@@ -362,9 +370,7 @@ async def _read_release_output(
     except DownloadStorageUnavailable as error:
         raise HTTPException(503, "artifact_release_object_unavailable", headers=HEADERS) from error
     # Recheck revocation/source eligibility after the bounded object read.
-    _, checked_target = await _public(request, organization_id, release_id)
-    if checked_target != target:
-        raise HTTPException(409, "artifact_release_target_changed", headers=HEADERS)
+    await _public(request, organization_id, release_id)
     return record, target, exact
 
 

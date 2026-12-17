@@ -1,6 +1,8 @@
 import {zipSync, strToU8} from "fflate";
 import {canonicalJson} from "./artifactCanonicalJson.js";
-import {verifyPortableMapArtifact} from "./portableMapArtifact.js";
+import {verifyPortableMapArtifact, portableMapRuntimeBinding} from "./portableMapArtifact.js";
+import {exportViewRuntimeSource, nativeExportFactorySource} from './exportMapView.js';
+import {createView as isolatedView} from './portableMapView.js';
 
 const MAX_BYTES = 32 * 1024 * 1024;
 const encode = value => strToU8(value);
@@ -10,12 +12,13 @@ const text = value => typeof value === "string" ? value.replace(/<[^>]*>/g, "") 
 
 /** A reviewed browser snapshot, with the same native viewer as public releases. */
 export async function compileDeveloperMapBundle({compiled, candidates, selectedIds, runtimeJs, runtimeCss, runtimeLicense, nativeRuntime}) {
-  const {html, manifest: artifactManifest, payload} = compiled;
+  const {html, manifest: artifactManifest, payload, presentation} = compiled;
   await verifyPortableMapArtifact(new Blob([html]), artifactManifest);
   if (!nativeRuntime?.startsWith("\nconst clone =") || !nativeRuntime.endsWith("export {\n  createView\n};\n")) throw Error("The native map viewer is unavailable in this Studio release.");
   if (!payload || selectedIds.length > 64) throw Error("Choose at most 64 loaded Layers for a developer bundle.");
   const selected = candidates.filter(item => selectedIds.includes(item.id));
-  const runtime = {javascriptSha256: await digest(encode(runtimeJs)), cssSha256: await digest(encode(runtimeCss)), licenseTextSha256: await digest(encode(runtimeLicense))};
+  const runtime = await portableMapRuntimeBinding({runtimeJs, runtimeCss, runtimeLicense, nativeRuntime}, presentation);
+  if (canonicalJson(presentation ?? null) !== canonicalJson(artifactManifest.presentation ?? null)) throw Error('The presentation differs from the reviewed map snapshot.');
   const styleDependencies = artifactManifest.styleDependencies;
   const inputs = {payload, runtime, ...(styleDependencies?.length ? {styleDependencies} : {})};
   if (await digest(encode(canonicalJson(inputs))) !== artifactManifest.build.inputChecksumSha256) throw Error("The developer bundle differs from the reviewed map snapshot.");
@@ -28,9 +31,17 @@ export async function compileDeveloperMapBundle({compiled, candidates, selectedI
   const metadata = {schemaVersion: "opengeo.native-map.1.0.0", title: payload.title,
     artifactId: artifactManifest.artifactId, attribution: [...new Set(sources.map(item => item.attribution).filter(Boolean))].join(" · "),
     license: [...new Set(sources.map(item => item.license).filter(Boolean))].join(" · ") || "Rights not recorded",
-    sources, rights: artifactManifest.rights, sourceManifest: "./artifact.json"};
-  const module = "// OpenGeo native portable map v1; host supplies MapLibre and its CSS.\n"
-    + `export const artifact=Object.freeze(${json(metadata)});\nconst publication=${json(payload)};\n` + nativeRuntime;
+    sources, rights: artifactManifest.rights, layerSelections: artifactManifest.layerSelections ?? [],
+    ...(presentation ? {presentation: structuredClone(presentation)} : {}),
+    sourceManifest: "./artifact.json"};
+  const module = "// OpenGeo native portable map; host supplies MapLibre and its CSS.\n"
+    + `export const artifact=Object.freeze(${json(metadata)});\nconst publication=${json(payload)};\n`
+    + (presentation ? `${nativeExportFactorySource(nativeRuntime)}\n${exportViewRuntimeSource()}\nconst presentation=${json(presentation)};
+export function createView(options={}) {
+ const nativeView=createNativeView({...options,width:'100%',height:options.height??presentation.height,signal:undefined,invalidation:undefined});
+ try{return createExportMapView({nativeView,publication,presentation,options,createMapLayout});}
+ catch(error){nativeView.dispose();throw error;}
+}\n` : nativeRuntime);
   const included = artifactManifest.dependencies.filter(item => item.mode === "embedded").map(item => ({...item, status: "included", path: "map.mjs"}));
   const live = artifactManifest.dependencies.filter(item => item.mode === "live").map(item => ({...item, status: "live"}));
   const excluded = [{kind: "basemap", status: "excluded", reason: "The Project background is not packaged."},
@@ -41,6 +52,7 @@ export async function compileDeveloperMapBundle({compiled, candidates, selectedI
     "artifact.json": encode(JSON.stringify(artifactManifest, null, 2)),
     "source-metadata.json": encode(JSON.stringify({scope: "selected-browser-snapshot", sources}, null, 2)),
     "interactive.html": encode(html),
+    ...(presentation ? {"iframe.mjs": encode(`// Isolated configurable consumer; supply the retained HTML text.\nexport ${isolatedView.toString()}\n`)} : {}),
     "runtime/maplibre.mjs": encode(runtimeJs + "\nexport const maplibre = globalThis.maplibregl;\n"),
     "runtime/maplibre-gl.css": encode(runtimeCss),
     "runtime/LICENSE.txt": encode(runtimeLicense),
@@ -54,7 +66,8 @@ view.addEventListener("maperror", ({detail}) => {document.querySelector('[role="
 document.querySelector("main").append(view);
 globalThis.addEventListener("pagehide", () => view.dispose(), {once:true});
 `),
-    "observable.md": encode(observableExample),
+    "observable.md": encode(presentation ? observableExample.replace('createView({maplibre, height: 600, invalidation})',
+      'createView({maplibre, height: 600, title: artifact.title, layout: "balanced",\n  components: {legend: true, notes: false}, viewId: artifact.presentation.views[0]?.id, invalidation})') : observableExample),
     "README.md": encode(`# Native map developer bundle
 
 Unzip this directory. For the native preview, serve it with a static web server
@@ -69,11 +82,31 @@ It does not create an iframe. observable.md shows integration and cleanup.
 When hosting on another domain, serve modules with a JavaScript content type
 and anonymous CORS. No account session or private authorization is included.
 
-Methods: getCamera, setCamera, resize, getLayers, setLayerVisibility, setFilter,
-getSelection, setSelection, dispose. Use the paint-layer IDs from getLayers.
+Common contract: await view.ready; view.update({camera, layers, width, height});
+view.resize({width, height}); view.dispose(). update layers use stable logical IDs
+from getLogicalLayers(), which also exposes canonical bindings when available.
+Native methods remain: getCamera, setCamera, getLayers, setLayerVisibility, setFilter,
+getSelection, setSelection. These native methods use paint IDs from getLayers().
 Events: mapready, camerachange, layerchange, filterchange, selectionchange,
 maperror, dispose. Selection events contain detail.features (at most100).
 AbortSignal, Observable invalidation and dispose release the map and listeners.
+
+${presentation ? `Configurable presentation: createView({maplibre, title: "Study map", notes: "Reading notes",
+  layout: "map-first", components: {legend: false, inset: true}, viewId: "${presentation.viewId ?? 'current'}", height: 480}).
+The same fields work with view.update(). Named camera views and saved defaults
+are recorded in artifact.json.presentation. View IDs select cameras over this
+edition's data; they do not fetch another Project. title/notes are plain text.
+Use view.getPresentation() and view.getLayoutState() to inspect effective options.
+The map and source/rights information remain available. An overview shows camera
+locations, not dataset coverage; data-driven legends retain the mapped styling.
+
+For an isolated embed, import createView from iframe.mjs and pass {html: await
+fetch("interactive.html", {credentials:"omit"}).then(r=>r.text()), ...options}.
+Host this HTML directly in an iframe to use URL fragment options, for example
+interactive.html#layout=map-first&legend=hide&inset=show&view=${presentation.viewId ?? 'current'}.
+Each instance keeps its own camera and panel choices. Host overrides and runtime
+updates change display only; they do not remove embedded data or alter the edition.
+` : ''}
 
 manifest.json records file checksums and included, live and excluded dependencies.
 artifact.json binds the exact portable HTML and reviewed input snapshot.
@@ -95,6 +128,7 @@ not public URLs: upload these files to your chosen host to share them.
     scope: "selected-browser-snapshot", artifactId: artifactManifest.artifactId,
     fullyOffline: live.length === 0, dependencies: {included, live, excluded},
     viewer: {path: "map.mjs", mode: "native", entryPoint: "createView", hostSuppliesMapLibre: true,
+      ...(presentation ? {version: 3, presentation: true, isolatedModule: 'iframe.mjs', namedViews: presentation.views.map(({id, title}) => ({id, title}))} : {}),
       bundledRuntime: "runtime/maplibre.mjs", css: "runtime/maplibre-gl.css", license: "runtime/LICENSE.txt", nativeRuntimeSha256: await digest(encode(nativeRuntime))},
     preview: "preview.html", interactiveHtml: "interactive.html", sourceMetadata: "source-metadata.json",
     files: await Promise.all(Object.entries(files).map(async ([path, data]) => ({path, bytes: data.byteLength, checksumSha256: await digest(data)})))};

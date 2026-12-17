@@ -1,4 +1,5 @@
 import asyncio
+import json
 from collections import deque
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -13,6 +14,7 @@ from opengeo_api.ingestion import (
     IngestionConflict,
     IngestionNotFound,
     IngestionProcessingHeld,
+    IngestionStoreUnavailable,
     Page,
     PostgresIngestionRepository,
     RepositoryObjectDraft,
@@ -48,14 +50,22 @@ class FakeTransaction:
         one: list[tuple[Any, ...] | None] | None = None,
         all_rows: list[list[tuple[Any, ...]]] | None = None,
         execute_results: list[int] | None = None,
+        admission: list[dict[str, Any] | None] | None = None,
     ) -> None:
         self.one = deque(one or [])
         self.all_rows = deque(all_rows or [])
         self.execute_results = deque(execute_results or [])
+        self.admission = deque(admission) if admission is not None else None
         self.calls: list[tuple[str, str, tuple[Any, ...]]] = []
 
     async def fetch_one(self, statement, parameters=()):
         self.calls.append(("one", statement, tuple(parameters)))
+        if statement == "SELECT app.shared_ingest_admission(%s)":
+            if self.admission is None:
+                return ({"ready": True, "reason": "ready"},)
+            assert self.admission, "unexpected shared-ingest admission read"
+            value = self.admission.popleft()
+            return (value,) if value is not None else None
         assert self.one, f"unexpected fetch_one: {statement}"
         return self.one.popleft()
 
@@ -399,6 +409,14 @@ def test_upload_is_preauthorized_before_signing_and_rechecked_before_persistence
     assert executor.contexts == [context(), context()]
     assert storage.form_specs[0].key == OBJECT_KEY
     assert storage.form_specs[0].checksum_sha256 == SHA256
+    assert preauthorization.calls[-1][1:] == ("SELECT app.shared_ingest_admission(%s)", (False,))
+    gate_index = next(
+        index
+        for index, call in enumerate(creation.calls)
+        if call[1] == "SELECT app.shared_ingest_admission(%s)"
+    )
+    assert creation.calls[gate_index][2] == (True,)
+    assert all(call[0] != "execute" for call in creation.calls[:gate_index])
     statements = [call[1] for call in creation.calls]
     assert any("INSERT INTO app.datasets" in statement for statement in statements)
     intent_insert = next(
@@ -436,6 +454,35 @@ def test_upload_is_preauthorized_before_signing_and_rechecked_before_persistence
         DATASET_ID,
         "request-upload",
     )
+
+
+@pytest.mark.parametrize("reason", ["runtime_disabled", "runtime_budget_exhausted"])
+def test_ingest_request_held_before_signing_or_registration(reason: str) -> None:
+    preauthorization = FakeTransaction(
+        one=project_access(), admission=[{"ready": False, "reason": reason}]
+    )
+    storage = FakeStorage()
+    executor = FakeExecutor([preauthorization])
+    repository = PostgresIngestionRepository(executor, storage)
+    with pytest.raises(IngestionProcessingHeld, match="shared_worker_processing_held"):
+        asyncio.run(repository.request_upload(context(), PROJECT_ID, draft(), "held-request"))
+    assert storage.form_specs == []
+    assert executor.contexts == [context()]
+    assert all(call[0] != "execute" for call in preauthorization.calls)
+
+
+@pytest.mark.parametrize("reason", ["runtime_disabled", "runtime_budget_exhausted"])
+def test_ingest_request_rechecks_admission_before_registration_writes(reason: str) -> None:
+    preauthorization = FakeTransaction(one=project_access())
+    creation = FakeTransaction(one=project_access(), admission=[{"ready": False, "reason": reason}])
+    storage = FakeStorage()
+    executor = FakeExecutor([preauthorization, creation])
+    repository = PostgresIngestionRepository(executor, storage)
+    with pytest.raises(IngestionProcessingHeld, match="shared_worker_processing_held"):
+        asyncio.run(repository.request_upload(context(), PROJECT_ID, draft(), "changed-request"))
+    assert len(storage.form_specs) == 1
+    assert creation.calls[-1][1:] == ("SELECT app.shared_ingest_admission(%s)", (True,))
+    assert all(call[0] != "execute" for call in creation.calls)
 
 
 def test_viewer_is_denied_before_storage_signing_or_write() -> None:
@@ -480,6 +527,14 @@ def test_completion_verifies_object_then_commits_version_job_and_activity_atomic
     assert result.processing_job_id == JOB_ID
     assert result.dataset.status == "processing"
     assert storage.inspected_keys == [OBJECT_KEY]
+    assert initial.calls[-1][1:] == ("SELECT app.shared_ingest_admission(%s)", (False,))
+    gate_index = next(
+        index
+        for index, call in enumerate(completion.calls)
+        if call[1] == "SELECT app.shared_ingest_admission(%s)"
+    )
+    assert completion.calls[gate_index][2] == (True,)
+    assert all(call[0] != "execute" for call in completion.calls[:gate_index])
     statements = [call[1] for call in completion.calls]
     for fragment in (
         "INSERT INTO app.data_objects",
@@ -489,6 +544,80 @@ def test_completion_verifies_object_then_commits_version_job_and_activity_atomic
         "INSERT INTO app.activity_events",
     ):
         assert any(fragment in statement for statement in statements)
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "runtime_disabled",
+        "runtime_not_ready",
+        "runtime_budget_exhausted",
+        "runtime_window_unavailable",
+    ],
+)
+def test_ingest_held_before_object_read_or_completion_writes(reason: str) -> None:
+    initial = FakeTransaction(
+        one=[*project_access(), upload_row()], admission=[{"ready": False, "reason": reason}]
+    )
+    storage = FakeStorage()
+    executor = FakeExecutor([initial])
+    repository = PostgresIngestionRepository(executor, storage)
+    with pytest.raises(IngestionProcessingHeld, match="shared_worker_processing_held"):
+        asyncio.run(repository.complete_upload(context(), PROJECT_ID, UPLOAD_ID, "held"))
+    assert storage.inspected_keys == []
+    assert executor.contexts == [context()]
+    assert all(call[0] != "execute" for call in initial.calls)
+
+
+@pytest.mark.parametrize("reason", ["runtime_disabled", "runtime_budget_exhausted"])
+def test_ingest_rechecks_admission_in_completion_transaction_before_any_write(reason: str) -> None:
+    initial = FakeTransaction(one=[*project_access(), upload_row()])
+    completion = FakeTransaction(
+        one=[*project_access(), upload_row(), (True,)],
+        admission=[{"ready": False, "reason": reason}],
+    )
+    storage = FakeStorage()
+    repository = PostgresIngestionRepository(FakeExecutor([initial, completion]), storage)
+    with pytest.raises(IngestionProcessingHeld, match="shared_worker_processing_held"):
+        asyncio.run(repository.complete_upload(context(), PROJECT_ID, UPLOAD_ID, "changed"))
+    assert storage.inspected_keys == [OBJECT_KEY]
+    assert completion.calls[-1][1:] == ("SELECT app.shared_ingest_admission(%s)", (True,))
+    assert all(call[0] != "execute" for call in completion.calls)
+
+
+@pytest.mark.parametrize(
+    "status",
+    [None, {"ready": True, "reason": "runtime_disabled"}, {"ready": False, "reason": "unknown"}],
+)
+def test_ingest_admission_unknown_status_fails_closed(status: dict[str, Any] | None) -> None:
+    initial = FakeTransaction(one=[*project_access(), upload_row()], admission=[status])
+    storage = FakeStorage()
+    repository = PostgresIngestionRepository(FakeExecutor([initial]), storage)
+    with pytest.raises(IngestionStoreUnavailable, match="admission status is unavailable"):
+        asyncio.run(repository.complete_upload(context(), PROJECT_ID, UPLOAD_ID, "unavailable"))
+    assert storage.inspected_keys == []
+    assert all(call[0] != "execute" for call in initial.calls)
+
+
+def test_completed_during_inspection_reuses_original_ids_without_second_gate() -> None:
+    initial = FakeTransaction(one=[*project_access(), upload_row()])
+    completion = FakeTransaction(
+        one=[
+            *project_access(),
+            upload_row(completed=True),
+            dataset_row(processing=True),
+            (VERSION_ID, 1, JOB_ID, "queued"),
+        ],
+        admission=[],
+    )
+    storage = FakeStorage()
+    repository = PostgresIngestionRepository(FakeExecutor([initial, completion]), storage)
+    result = asyncio.run(repository.complete_upload(context(), PROJECT_ID, UPLOAD_ID, "raced"))
+    assert result.dataset_version_id == VERSION_ID
+    assert result.processing_job_id == JOB_ID
+    assert storage.inspected_keys == [OBJECT_KEY]
+    assert not any("shared_ingest_admission" in call[1] for call in completion.calls)
+    assert all(call[0] != "execute" for call in completion.calls)
 
 
 def test_mismatched_size_checksum_or_content_type_never_starts_completion_transaction() -> None:
@@ -539,6 +668,7 @@ def test_completed_upload_retry_is_idempotent_without_rechecking_s3() -> None:
     assert existing.calls[-1][2] == (ORG_ID, DATASET_ID, OBJECT_ID)
     assert "version.original_object_id = %s" in existing.calls[-1][1]
     assert all(call[0] != "execute" for call in existing.calls)
+    assert not any("shared_ingest_admission" in call[1] for call in initial.calls + existing.calls)
 
 
 def test_pmtiles_original_request_freezes_purpose_and_rejects_staging_before_signing(
@@ -659,6 +789,9 @@ def test_pmtiles_original_completion_preserves_pins_without_inspection_job(
     assert version[2][4:6] == (OBJECT_ID, "preserved")
     assert version[2][-1] is None
     assert not any("processing_jobs" in call[1] for call in writes)
+    assert not any(
+        "shared_ingest_admission" in call[1] for call in initial.calls + completion.calls
+    )
     assert not any("spatial_metadata" in call[1] or "feature_count" in call[1] for call in writes)
     intent_index = next(
         i for i, call in enumerate(writes) if "UPDATE app.upload_intents" in call[1]
@@ -951,26 +1084,89 @@ def test_catalog_dataset_requires_account_membership():
     assert len(transaction.calls) == 1
 
 
-def test_metadata_save_is_version_checked_and_bound_to_dataset_not_project():
+@pytest.mark.parametrize(
+    "permission,owner,project_role",
+    [(None, False, "viewer"), ("view", False, None), (None, True, None)],
+)
+def test_bulk_catalog_access_reuses_normal_capabilities_and_one_transaction(
+    permission, owner, project_role
+):
+    other = UUID(int=912)
+    first = dataset_row(permission=permission, owner=owner, project_role=project_role)
+    second = (other, *first[1:])
+    transaction = FakeTransaction(one=[("member",)], all_rows=[[first, second]])
+    executor = FakeExecutor([transaction])
+    repository = PostgresIngestionRepository(executor, FakeStorage())
+    result = asyncio.run(repository.get_catalog_datasets(context(), [other, DATASET_ID, other]))
+    assert [row.dataset_id for row in result] == [other, DATASET_ID]
+    assert all(row.capabilities.read for row in result)
+    assert len(executor.contexts) == 1 and len(transaction.calls) == 2
+
+
+def test_bulk_catalog_access_hides_missing_and_unreadable_sources():
+    for rows in ([], [dataset_row(owner=False, project_role=None)]):
+        transaction = FakeTransaction(one=[("member",)], all_rows=[rows])
+        repository = PostgresIngestionRepository(FakeExecutor([transaction]), FakeStorage())
+        with pytest.raises(IngestionNotFound):
+            asyncio.run(repository.get_catalog_datasets(context(), [DATASET_ID]))
+
+
+def precision_knowledge_document():
     from opengeo_api.resource_knowledge import empty_knowledge
 
     document = empty_knowledge()
+    document["metadata"]["source"] = [
+        {
+            "id": "urn:source:precision",
+            "content": ' { "longitude_span": 0.012000000000000455, "quoted": "\\\\" }\n',
+            "mediaType": "application/json",
+            "sourceUrl": "https://example.org/metadata",
+            "retrievedAt": "2026-10-25T12:00:00Z",
+        }
+    ]
+    document["metadata"]["normalized"] = [
+        {
+            "subject": "resource",
+            "property": "http://purl.org/dc/terms/spatial",
+            "value": {
+                "screening": {"nativeReceipts": [{"longitude_span": 0.012000000000000455}]},
+                "large_integer": 9007199254740993,
+                "nested": [None, {"label": 'quoted "value"', "available": True}],
+            },
+            "provenance": "derived",
+            "evidence": ["urn:source:precision"],
+        }
+    ]
+    return document
+
+
+@pytest.mark.parametrize("expected_version", [0, 1])
+def test_metadata_save_is_version_checked_and_bound_to_dataset_not_project(expected_version):
+    document = precision_knowledge_document()
     transaction = FakeTransaction(
         one=[
             (DATASET_ID,),
             ("member",),
             dataset_row(),
-            None,
-            (1, document, USER_ID, NOW),
+            (expected_version, json.dumps(document)) if expected_version else None,
+            (expected_version + 1, json.dumps(document), USER_ID, NOW),
         ]
     )
     repository = PostgresIngestionRepository(FakeExecutor([transaction]), FakeStorage())
-    result = asyncio.run(repository.save_dataset_knowledge(context(), DATASET_ID, document, 0))
-    assert result["version"] == 1
+    result = asyncio.run(
+        repository.save_dataset_knowledge(context(), DATASET_ID, document, expected_version)
+    )
+    assert result["version"] == expected_version + 1
     assert result["dataset_id"] == DATASET_ID
+    assert result["document"] == document
     assert "FOR UPDATE" in transaction.calls[0][1]
-    assert transaction.calls[-1][2][:3] == (ORG_ID, DATASET_ID, 1)
-    assert "UPDATE app.datasets" not in transaction.calls[-1][1]
+    assert any("SELECT version_number, document::text" in call[1] for call in transaction.calls)
+    insert = next(call for call in transaction.calls if "INSERT INTO app.dataset_knowledge_revisions" in call[1])
+    assert "RETURNING version_number, document::text" in insert[1]
+    assert insert[2][:3] == (ORG_ID, DATASET_ID, expected_version + 1)
+    assert insert[2][3].obj == document
+    assert all("UPDATE app.datasets" not in call[1] for call in transaction.calls)
+    assert any("INSERT INTO app.catalog_search_projection" in call[1] for call in transaction.calls)
 
 
 def test_metadata_conflict_retains_previous_revision():
@@ -1013,6 +1209,23 @@ def test_metadata_empty_and_historic_reads_do_not_create_records():
     assert all("INSERT" not in call[1] for call in empty.calls + missing.calls)
 
 
+@pytest.mark.parametrize("version", [None, 3])
+def test_metadata_text_reads_preserve_exact_numbers_nested_values_and_source_content(version):
+    document = precision_knowledge_document()
+    transaction = FakeTransaction(
+        one=[("member",), dataset_row(), (3, json.dumps(document), USER_ID, NOW)]
+    )
+    repository = PostgresIngestionRepository(FakeExecutor([transaction]), FakeStorage())
+    result = asyncio.run(repository.get_dataset_knowledge(context(), DATASET_ID, version))
+    assert result["document"] == document
+    assert result["version"] == 3
+    assert result["created_by"] == USER_ID
+    assert result["created_at"] == NOW
+    assert "SELECT version_number, document::text" in transaction.calls[-1][1]
+    assert transaction.calls[-1][2] == (ORG_ID, DATASET_ID, version, version)
+    assert all("INSERT" not in call[1] for call in transaction.calls)
+
+
 def test_refresh_acceptance_rechecks_revisions_under_dataset_lock():
     from opengeo_api.metadata_refresh import MetadataRefresh
     from opengeo_api.resource_knowledge import empty_knowledge
@@ -1024,7 +1237,7 @@ def test_refresh_acceptance_rechecks_revisions_under_dataset_lock():
             (DATASET_ID,),
             ("member",),
             dataset_row(),
-            (1, document),
+            (1, json.dumps(document)),
             ("member",),
             (PROJECT_ID, "editor"),
             source(),
@@ -1043,7 +1256,7 @@ def test_refresh_acceptance_rechecks_revisions_under_dataset_lock():
     )
     assert result["version"] == 2
     assert "FOR UPDATE" in transaction.calls[0][1]
-    inserted = transaction.calls[-1][2][3].obj
+    inserted = next(call[2][3].obj for call in transaction.calls if "INSERT INTO app.dataset_knowledge_revisions" in call[1])
     assert inserted["metadata"]["source"][0]["content"] == ' {"license": null}\n'
 
 
@@ -1115,7 +1328,7 @@ def test_stored_refresh_acceptance_rechecks_exact_document_under_dataset_lock():
             assert all("INSERT" not in call[1] for call in transaction.calls)
         else:
             assert asyncio.run(action)["version"] == 2
-            inserted = transaction.calls[-1][2][3].obj
+            inserted = next(call[2][3].obj for call in transaction.calls if "INSERT INTO app.dataset_knowledge_revisions" in call[1])
             assert inserted["metadata"]["source"][0]["retainedResponse"]["datasetId"] == str(
                 DATASET_ID
             )
@@ -1142,7 +1355,7 @@ def test_ordinary_metadata_save_cannot_fabricate_stored_response_reference():
                 (DATASET_ID,),
                 ("member",),
                 dataset_row(),
-                (1, previous),
+                (1, json.dumps(previous)),
                 (2, candidate, USER_ID, NOW),
             ]
         )
@@ -1345,9 +1558,7 @@ def test_upload_intent_read_defaults_missing_purpose_and_retains_stored_purpose(
     repository = PostgresIngestionRepository(FakeExecutor([]), FakeStorage())
 
     intent = asyncio.run(
-        repository._load_upload_intent(
-            transaction, context(), PROJECT_ID, UPLOAD_ID, lock=lock
-        )
+        repository._load_upload_intent(transaction, context(), PROJECT_ID, UPLOAD_ID, lock=lock)
     )
 
     assert intent.purpose == purpose

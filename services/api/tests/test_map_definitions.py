@@ -19,6 +19,53 @@ DATASET_ID = UUID("70000000-0000-4000-8000-000000000001")
 DATASET_VERSION_ID = UUID("71000000-0000-4000-8000-000000000001")
 BASEMAP_BINDING_ID = UUID("c1000000-0000-4000-8000-000000000056")
 
+
+def test_reusable_layer_binding_preserves_occurrence_and_dataset_identity():
+    document = definition()
+    binding = {
+        "layerId": "40000000-0000-5000-a000-000000000001",
+        "datasetId": str(DATASET_ID),
+        "revision": 2,
+    }
+    document["extensions"] = {"opengeoLayerBindings": {"source_roads": binding}}
+    result = validate_map_definition(document)
+    assert result["layers"][0]["layerId"] == "source_roads"
+    assert result["extensions"]["opengeoLayerBindings"]["source_roads"] == binding
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda d: d["extensions"]["opengeoLayerBindings"]["source_roads"].update(revision=True),
+        lambda d: d["extensions"]["opengeoLayerBindings"]["source_roads"].update(
+            datasetId=str(UUID(int=42))
+        ),
+        lambda d: d["layers"][0].update(layerId=[]),
+        lambda d: d["extensions"]["opengeoLayerBindings"].update(
+            missing={
+                "layerId": "40000000-0000-5000-a000-000000000001",
+                "datasetId": str(DATASET_ID),
+                "revision": 1,
+            }
+        ),
+    ],
+)
+def test_invalid_reusable_bindings_are_validation_errors_before_persistence(change):
+    document = definition()
+    document["extensions"] = {
+        "opengeoLayerBindings": {
+            "source_roads": {
+                "layerId": "40000000-0000-5000-a000-000000000001",
+                "datasetId": str(DATASET_ID),
+                "revision": 1,
+            }
+        }
+    }
+    change(document)
+    with pytest.raises(ValueError):
+        validate_map_definition(document)
+
+
 SPATIAL_BODIES = {
     "moon": {
         "schemaVersion": "opengeo.spatial-body.1.0.0",
@@ -874,7 +921,9 @@ def managed_display_definition():
 @pytest.mark.parametrize(
     "schema_version", ["opengeo.map-definition.1.5.0", KML_MAP_DEFINITION_SCHEMA_VERSION]
 )
-def test_native15_preserves_exact_managed_display_reference_and_prior_style_contract(schema_version):
+def test_native15_preserves_exact_managed_display_reference_and_prior_style_contract(
+    schema_version,
+):
     document = managed_display_definition()
     document["schemaVersion"] = schema_version
     document["layers"][0]["styleReference"] = {
@@ -977,11 +1026,7 @@ def kml_controls_definition(storage: str = "alias") -> dict:
 
 
 def kml_control_geometry(document: dict, storage: str = "alias") -> dict:
-    places = (
-        document["kmlPlaces"]
-        if storage == "alias"
-        else document["layers"][1]["kmlDocument"]
-    )
+    places = document["kmlPlaces"] if storage == "alias" else document["layers"][1]["kmlDocument"]
     return places["children"][0]["children"][0]["geometry"]["geometries"][0]["geometries"][0]
 
 
@@ -1001,7 +1046,10 @@ def test_native17_preserves_nested_kml_geometry_controls_after_json_roundtrip(st
         before = deepcopy(document)
         assert validate_map_definition(document, require_current=True) is document
         assert document == before
-        assert validate_map_definition(json.loads(json.dumps(document)), require_current=True) == before
+        assert (
+            validate_map_definition(json.loads(json.dumps(document)), require_current=True)
+            == before
+        )
 
 
 def test_native17_accepts_controls_on_each_supported_geometry_leaf():
@@ -1094,12 +1142,18 @@ def test_native17_schema_preserves_inherited_contract_and_types_leaf_controls():
         document = kml_controls_definition(storage)
         validator.validate(document)
         leaf = kml_control_geometry(document, storage)
-        for invalid in [None, {}, {"altitudeMode": None, "extrude": 0, "tessellate": False},
-                        {"altitudeMode": None, "extrude": False, "tessellate": False, "extra": True}]:
+        for invalid in [
+            None,
+            {},
+            {"altitudeMode": None, "extrude": 0, "tessellate": False},
+            {"altitudeMode": None, "extrude": False, "tessellate": False, "extra": True},
+        ]:
             leaf["kmlControls"] = invalid
             assert list(validator.iter_errors(document))
     document = kml_controls_definition()
-    document["measurements"] = json.loads((root / "fixtures/map-measurements/polygon-3d.json").read_text())["records"]
+    document["measurements"] = json.loads(
+        (root / "fixtures/map-measurements/polygon-3d.json").read_text()
+    )["records"]
     validator.validate(document)
     document["schemaVersion"] = "opengeo.map-definition.1.6.0"
     assert list(validator.iter_errors(document))

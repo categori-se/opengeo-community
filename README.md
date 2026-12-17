@@ -68,6 +68,10 @@ See the [architecture](docs/community-architecture.md) and
 [capability matrix](docs/community-capabilities.md) for implemented components
 and their current limits.
 
+Choose and configure reusable HTML, native JavaScript or publishing source ZIP
+outputs with the [map export guide](docs/map-exports.md). These controls are part
+of Community and do not require paid hosting or support.
+
 ## Keep useful work for the next study
 
 | Activity | What you can do |

@@ -91,6 +91,9 @@ export function ProjectWorkspacePage({
   let workbenchModule = null;
   let durableJobGeneration = 0;
   let durableJobRequest = null;
+  let areaSuspended = false;
+  root.suspend = () => {areaSuspended = true; workbench?.suspend?.();};
+  root.resume = () => {areaSuspended = false; workbench?.resume?.();};
   root.dispose = () => {
     disposed = true;
     publicationIdentity = null;
@@ -228,9 +231,10 @@ export function ProjectWorkspacePage({
       }
     }
     if (publicationId || compositionId) {
-      publicationIdentity = await retainedPublicationIdentity(adapter);
+      publicationIdentity = await retainedPublicationIdentity(adapter, {session: state.session});
       if (cancelled()) return;
       if (publicationOpeningIdentity && (publicationOpeningIdentity.token !== publicationIdentity?.token
+        || publicationOpeningIdentity.generation !== publicationIdentity?.generation
         || publicationOpeningIdentity.tokenProvider !== publicationIdentity?.tokenProvider
         || publicationOpeningIdentity.organizationProvider !== publicationIdentity?.organizationProvider
         || publicationOpeningIdentity.baseUrl !== publicationIdentity?.baseUrl
@@ -261,6 +265,7 @@ export function ProjectWorkspacePage({
         input.restoreDraftScopeId = input.draftScopeId;
         input.restoreBrowserDraft = frame ? false : "presentation";input.draftScopeId += ":print";
         workbench = buildWorkbench(printState, input, true);
+        if (areaSuspended) workbench.suspend?.();
         workbench.style.height = "100%";workbench.style.minHeight = "0";
         return workbench;
       };
@@ -341,6 +346,7 @@ export function ProjectWorkspacePage({
     const preserveWorkbench = workbench?.isConnected && workbenchKey === nextWorkbenchKey;
     if (!preserveWorkbench) {
       workbench = buildWorkbench(state, input);
+      if (areaSuspended) workbench.suspend?.();
       workbench.id = "map-workspace";
       workbenchKey = nextWorkbenchKey;
     }
@@ -638,6 +644,12 @@ export function ProjectWorkspacePage({
         load: () => adapter.listCompositions({limit: 100, signal: AbortSignal.timeout(20_000)})
       },
       styleAdapter: adapter,
+      assistantAccess: adapter.kind === "api" && typeof adapter.assistant === "function" ? {
+        api: adapter.assistant({assertScope: assertArchiveScope}),
+        onApplied: receipt => {
+          if (receipt.kind === "map") globalThis.location.assign(compositionHref(receipt.composition_id, {adapterKind: adapter.kind}));
+        }
+      } : null,
       placeSearch: adapter.kind === "api" && typeof adapter.searchNavigationPlaces === "function"
         && typeof adapter.locateNavigationPlace === "function" ? {
           search: query => archiveCall(() => adapter.searchNavigationPlaces(archiveScope[2], query, {signal: AbortSignal.timeout(15_000)})),

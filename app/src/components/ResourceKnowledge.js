@@ -3,6 +3,7 @@ import {knowledgeChanges} from "../lib/knowledgeChanges.js";
 import {PlaceContext, SavedPlaceContexts} from "./PlaceContext.js";
 import {placeReferences} from "../lib/geographicReferences.js";
 import {ResourceKnowledgeEditor} from "./ResourceKnowledgeEditor.js";
+import {ResourceSemantics} from "./ResourceSemantics.js";
 // Metadata describes knowledge and uncertainty. It never grants a data permission.
 export function ResourceKnowledge({adapter, datasetId, resourceKind="layer", resourceId=datasetId, projectId=null, onStateChange=()=>{}}) {
   const readKnowledge = options=>resourceKind==="layer" ? adapter.getDatasetKnowledge(resourceId,options) : adapter.getAuthoredKnowledge(resourceKind,resourceId,options);
@@ -17,7 +18,7 @@ export function ResourceKnowledge({adapter, datasetId, resourceKind="layer", res
   const load = button("Load metadata record", refresh);
   const content = element("div");
   root.append(status, load, content);
-  let record, guidedEditor, edited = false, busy = false, disposed = false;
+  let record, vocabulary = null, guidedEditor, edited = false, busy = false, disposed = false;
   root.dispose=()=>{disposed=true;};
   root.hasUnsavedChanges=()=>edited;
   root.shouldBlockNavigation=()=>edited||busy;
@@ -52,9 +53,11 @@ export function ResourceKnowledge({adapter, datasetId, resourceKind="layer", res
     setBusy(true);
     status.textContent = "Loading metadata record…";
     try {
-      const loaded = await readKnowledge();
+      const [loaded, definitions] = await Promise.all([readKnowledge(),
+        typeof adapter.getOntologyRegistry === "function" ? adapter.getOntologyRegistry().catch(()=>null) : null]);
       if (disposed) return false;
       record = loaded;
+      vocabulary = definitions;
       edited = false;
       render();
       status.textContent = record.version ? `Metadata revision ${record.version}.` : projectSpecific
@@ -203,7 +206,7 @@ export function ResourceKnowledge({adapter, datasetId, resourceKind="layer", res
         finally {setBusy(false);}
       }), comparison);content.append(history);
     }
-    if (!record.canEdit) return;
+    if (!record.canEdit) {content.prepend(ResourceSemantics({record,vocabulary}));return;}
     if(resourceKind==="layer" && projectId && typeof adapter.acceptMetadataRefresh==="function") {
       content.append(MetadataRefreshReview({adapter,datasetId:resourceId,projectId,version:record.version,sources:record.document.metadata.source,
         isDirty:()=>edited,isBusy:()=>busy,setBusy,onAccepted:updated=>{
@@ -274,6 +277,26 @@ export function ResourceKnowledge({adapter, datasetId, resourceKind="layer", res
       onError: message => {status.textContent=message;}
     });
     guidedEditor=guided;
+    content.prepend(ResourceSemantics({record,vocabulary,
+      appendClaim: claim=>{
+        if(disposed||busy)return;
+        try {
+          const draft=JSON.parse(input.value);draft.metadata.curated.push(claim);
+          input.value=JSON.stringify(draft,null,2);edited=true;load.disabled=true;notify();
+          status.textContent="Topic added to the draft. Save a metadata revision to retain it.";
+        }catch{status.textContent="Correct the metadata JSON before adding a topic. Your draft is retained.";}
+      },
+      review: resourceKind==="layer"&&typeof adapter.reviewDatasetKnowledge==="function" ? async(index,decision)=>{
+        if(disposed||busy)return;
+        if(edited||guided.hasPendingChanges()){status.textContent="Save or discard the metadata draft before reviewing a suggestion.";return;}
+        setBusy(true);
+        try{
+          const result=await adapter.reviewDatasetKnowledge(datasetId,{expectedVersion:record.version,inferredIndex:index,decision});
+          if(disposed)return;record=result;render();status.textContent=`Saved ${decision} decision in metadata revision ${record.version}.`;
+        }catch{if(!disposed)status.textContent="The review was not confirmed. Reload metadata before trying again.";}
+        finally{setBusy(false);}
+      }:null
+    }));
     // Typing a guided field is also unsaved work: a reload must not erase it.
     guided.addEventListener("input",()=>{edited=true;load.disabled=true;notify();});
     guided.addEventListener("change",()=>{edited=true;load.disabled=true;notify();});

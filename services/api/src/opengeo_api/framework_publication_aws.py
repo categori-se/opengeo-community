@@ -5,12 +5,14 @@ import base64
 import copy
 import hashlib
 import hmac
-import html
 import json
+import os
 import re
+import tempfile
+import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, BinaryIO, cast
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -26,6 +28,12 @@ from opengeo_api.framework_publisher import (
     checksum,
     localized_output_proof,
     retained_localized_files,
+    retained_original_files,
+)
+from opengeo_api.publication_graph import GRAPH_NAME, manifest_bytes, redirect_body
+from opengeo_api.publication_original_assets import (
+    original_asset_etag_is_pinned,
+    original_asset_source,
 )
 
 
@@ -42,12 +50,29 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
+class _PublicationFileBody:
+    def __init__(self, file: BinaryIO, size: int) -> None:
+        self.file, self.remaining, self.deadline = file, size, time.monotonic() + 240
+
+    def read(self, size: int = -1) -> bytes:
+        if not self.remaining:
+            return b""
+        if time.monotonic() > self.deadline:
+            raise TimeoutError("Publication upload deadline")
+        chunk = self.file.read(min(size if size > 0 else 1_048_576, 1_048_576, self.remaining))
+        if not chunk:
+            raise OSError("Publication upload ended before verified size")
+        self.remaining -= len(chunk)
+        return chunk
+
+
 class PublicationAws:
-    def __init__(self, region: str, credentials: Any = None) -> None:
+    def __init__(self, region: str, credentials: Any = None, *, opener: Any = None) -> None:
         if region != "us-east-1":
             raise ValueError("Publication delivery must use the reviewed region")
         self.region = region
         self.credentials = credentials or AwsCredentialProvider()
+        self.opener = opener
 
     async def request(
         self,
@@ -59,9 +84,24 @@ class PublicationAws:
         headers: dict[str, str] | None = None,
         body: bytes = b"",
         maximum: int = 1_048_576,
+        body_file: BinaryIO | None = None,
+        body_size: int | None = None,
+        body_sha256: str | None = None,
+        response_file: BinaryIO | None = None,
     ) -> tuple[int, dict[str, str], bytes]:
         return await asyncio.to_thread(
-            self._request, service, method, path, query or {}, headers or {}, body, maximum
+            self._request,
+            service,
+            method,
+            path,
+            query or {},
+            headers or {},
+            body,
+            maximum,
+            body_file,
+            body_size,
+            body_sha256,
+            response_file,
         )
 
     def _request(
@@ -73,6 +113,10 @@ class PublicationAws:
         headers: dict[str, str],
         body: bytes,
         maximum: int,
+        body_file: BinaryIO | None = None,
+        body_size: int | None = None,
+        body_sha256: str | None = None,
+        response_file: BinaryIO | None = None,
     ) -> tuple[int, dict[str, str], bytes]:
         if (
             service not in {"s3", "cloudfront"}
@@ -80,6 +124,25 @@ class PublicationAws:
             or not path.startswith("/")
         ):
             raise ValueError("Invalid publication AWS request")
+        if body_file is not None:
+            if (
+                method != "PUT"
+                or body
+                or type(body_size) is not int
+                or not 0 < body_size <= 268_435_456
+                or not isinstance(body_sha256, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", body_sha256)
+                or os.fstat(body_file.fileno()).st_size != body_size
+            ):
+                raise ValueError("Invalid verified publication body")
+            body_file.seek(0)
+            headers = {**headers, "content-length": str(body_size)}
+        elif body_size is not None or body_sha256 is not None:
+            raise ValueError("Unexpected publication body proof")
+        if response_file is not None and (
+            method != "GET" or body_file is not None or not 0 < maximum <= 268_435_456
+        ):
+            raise ValueError("Invalid publication stream")
         host = f"s3.{self.region}.amazonaws.com" if service == "s3" else "cloudfront.amazonaws.com"
         credential = self.credentials.load()
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -92,7 +155,7 @@ class PublicationAws:
             {
                 "host": host,
                 "x-amz-date": stamp,
-                "x-amz-content-sha256": hashlib.sha256(body).hexdigest(),
+                "x-amz-content-sha256": body_sha256 or hashlib.sha256(body).hexdigest(),
             }
         )
         if credential.session_token:
@@ -124,18 +187,42 @@ class PublicationAws:
             f"https://{host}{encoded_path}" + (f"?{encoded_query}" if encoded_query else ""),
             method=method,
             headers=signed,
-            data=body if method in {"PUT", "POST"} else None,
+            data=_PublicationFileBody(body_file, cast(int, body_size))
+            if body_file is not None
+            else body
+            if method in {"PUT", "POST"}
+            else None,
         )
         try:
             try:
-                response = build_opener(_NoRedirect()).open(request, timeout=30)
+                response = (self.opener or build_opener(_NoRedirect())).open(request, timeout=30)
             except HTTPError as error:
                 response = error
             with response:
-                data = response.read(maximum + 1)
-                if len(data) > maximum:
+                metadata = {k.lower(): v for k, v in response.headers.items()}
+                if response_file is not None and response.status == 200:
+                    if metadata.get("content-length") != str(maximum):
+                        raise PublicationConflict("publication_original_object_mismatch")
+                    digest, count, deadline = hashlib.sha256(), 0, time.monotonic() + 240
+                    while chunk := response.read(min(1_048_576, maximum - count + 1)):
+                        if time.monotonic() > deadline:
+                            raise TimeoutError("Publication download deadline")
+                        count += len(chunk)
+                        if count > maximum:
+                            raise PublicationDependencyUnavailable("publication_response_limit")
+                        digest.update(chunk)
+                        response_file.write(chunk)
+                    if count != maximum:
+                        raise PublicationConflict("publication_original_object_mismatch")
+                    response_file.flush()
+                    metadata["opengeo-stream-sha256"] = digest.hexdigest()
+                    metadata["opengeo-stream-size"] = str(count)
+                    return response.status, metadata, b""
+                response_limit = 8192 if response_file is not None else maximum
+                data = response.read(response_limit + 1)
+                if len(data) > response_limit:
                     raise PublicationDependencyUnavailable("publication_response_limit")
-                return response.status, {k.lower(): v for k, v in response.headers.items()}, data
+                return response.status, metadata, data
         except (OSError, TimeoutError) as error:
             raise PublicationDependencyUnavailable("publication_aws_unavailable") from error
 
@@ -206,17 +293,153 @@ def withdrawal_policy_statements(
     ]
 
 
+def _graph_body(entry: Mapping[str, Any]) -> bytes:
+    try:
+        return manifest_bytes(entry)
+    except (ValueError, TypeError, UnicodeError) as error:
+        raise PublicationConflict("publication_graph_invalid") from error
+
+
 def _private_redirect_body(location: str) -> bytes:
-    if not location.startswith("/") or location.startswith("//") or "\\" in location:
-        raise PublicationConflict("publication_redirect_invalid")
-    target = json.dumps(location).replace("<", "\\u003c").replace(">", "\\u003e")
-    escaped = html.escape(location, quote=True)
-    return (
-        f'<!doctype html><meta charset="utf-8"><title>Redirect</title>'
-        f"<script>location.replace({target}+location.search+location.hash)</script>"
-        f'<noscript><meta http-equiv="refresh" content="0;url={escaped}"></noscript>'
-        f'<a href="{escaped}">Continue</a>'
-    ).encode()
+    try:
+        return redirect_body(location, private_origin=True)
+    except ValueError as error:
+        raise PublicationConflict("publication_redirect_invalid") from error
+
+
+def _original_tree_withdrawal_objects(
+    claim: dict[str, Any],
+    plan: dict[str, Any],
+    bucket: str,
+    mount: str,
+    mounts: list[str],
+) -> list[dict[str, Any]]:
+    """Withdraw a sealed source-only Framework tree with approved originals."""
+    invalid = "publication_withdrawal_original_tree_invalid"
+    expected: dict[str, tuple[Any, Any, Any, Any, Any]] = {}
+    originals = 0
+    for entry in plan["files"]:
+        path = _path(entry.get("path"), directory=True)
+        if path in expected or _owner(path, tuple(mounts)) != mount:
+            raise PublicationConflict(invalid)
+        kind, source = entry.get("kind"), entry.get("source", {})
+        if kind == "original-asset":
+            try:
+                asset = original_asset_source(source, public_bucket=bucket)
+            except ValueError as error:
+                raise PublicationConflict(invalid) from error
+            if path != mount.lstrip("/") + asset["path"]:
+                raise PublicationConflict(invalid)
+            originals += 1
+            expected[path] = (
+                source["checksumSha256"],
+                source["sizeBytes"],
+                source["contentType"],
+                asset,
+                source["originalApproval"],
+            )
+        elif kind == "release-manifest" and path == mount.lstrip("/") + GRAPH_NAME:
+            body = _graph_body(entry)
+            expected[path] = (
+                hashlib.sha256(body).hexdigest(),
+                len(body),
+                "application/json",
+                None,
+                None,
+            )
+        elif kind == "copy":
+            from opengeo_api.framework_publisher import _pin
+
+            _pin(source)
+            expected[path] = (
+                source["checksumSha256"],
+                source["sizeBytes"],
+                source["contentType"],
+                None,
+                None,
+            )
+        elif (
+            kind == "redirect"
+            and isinstance(entry.get("location"), str)
+            and entry["location"].startswith(mount)
+        ):
+            body = _private_redirect_body(entry["location"])
+            expected[path] = (hashlib.sha256(body).hexdigest(), len(body), "text/html", None, None)
+        else:
+            raise PublicationConflict(invalid)
+    if not 1 <= originals <= 4 or len(expected) - originals > 513 or len(expected) > 517:
+        raise PublicationConflict(invalid)
+    if mount.lstrip("/") + "index.html" not in expected:
+        raise PublicationConflict(invalid)
+    candidates: list[Any] = [plan]
+    if claim["is_current_mount_edition"]:
+        candidates.append(claim.get("current_release_plan"))
+    objects = []
+    for position, candidate in enumerate(candidates):
+        if (
+            not isinstance(candidate, dict)
+            or candidate.get("bucket") != bucket
+            or candidate.get("schema") != "opengeo.framework-publication-plan.1.0.0"
+            or candidate.get("privateOrigin") is not True
+            or not isinstance(candidate.get("files"), list)
+            or len(candidate["files"]) > 517
+            or (
+                position
+                and candidate.get("targetPrefix") != claim["origin"].get("active_release_prefix")
+            )
+            or not re.fullmatch(
+                r"releases/framework-[0-9a-f-]{36}", candidate.get("targetPrefix", "")
+            )
+        ):
+            raise PublicationConflict(invalid)
+        names = set()
+        for entry in candidate["files"]:
+            path = _path(entry.get("path"), directory=True)
+            if path not in expected or path in names or _owner(path, tuple(mounts)) != mount:
+                raise PublicationConflict(invalid)
+            names.add(path)
+            pin = entry.get("source", {})
+            if entry.get("kind") == "redirect":
+                if not isinstance(entry.get("location"), str) or not entry["location"].startswith(
+                    mount
+                ):
+                    raise PublicationConflict(invalid)
+                body = _private_redirect_body(entry["location"])
+                facts = (hashlib.sha256(body).hexdigest(), len(body), "text/html", None, None)
+            elif entry.get("kind") == "release-manifest" and path == mount.lstrip("/") + GRAPH_NAME:
+                body = _graph_body(entry)
+                facts = (
+                    hashlib.sha256(body).hexdigest(),
+                    len(body),
+                    "application/json",
+                    None,
+                    None,
+                )
+            else:
+                facts = (
+                    pin.get("checksumSha256"),
+                    pin.get("sizeBytes"),
+                    pin.get("contentType"),
+                    pin.get("originalAsset"),
+                    pin.get("originalApproval"),
+                )
+                if entry.get("kind") != ("original-asset" if facts[3] else "copy"):
+                    raise PublicationConflict(invalid)
+            if facts != expected[path]:
+                raise PublicationConflict(invalid)
+            objects.append(
+                {
+                    "bucket": bucket,
+                    "key": f"{candidate['targetPrefix']}/{path}",
+                    "checksumSha256": facts[0],
+                    "sizeBytes": facts[1],
+                    "contentType": facts[2],
+                    "release": candidate["targetPrefix"].split("/")[1],
+                }
+            )
+        if names != set(expected) and not (position and not names):
+            raise PublicationConflict(invalid)
+    return list({item["key"]: item for item in objects}.values())
 
 
 def _withdrawal_objects(claim: dict[str, Any]) -> list[dict[str, Any]]:
@@ -259,12 +482,44 @@ def _withdrawal_objects(claim: dict[str, Any]) -> list[dict[str, Any]]:
         or plan.get("reviewId") != review
         or plan.get("targetPrefix") != target
         or plan.get("mountPath") != mount
-        or plan.get("editionPath") != f"/{target}/{index}"
     ):
         raise PublicationConflict(invalid)
     entries = plan.get("files")
     if not isinstance(entries, list):
         raise PublicationConflict(invalid)
+    if plan.get("editionPath") != f"/{target}/{index}":
+        if plan.get("editionPath") is None and any(
+            isinstance(entry, dict) and entry.get("kind") == "original-asset" for entry in entries
+        ):
+            return _original_tree_withdrawal_objects(claim, plan, bucket, mount, mounts)
+        raise PublicationConflict(invalid)
+    original_assets = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("kind") != "original-asset":
+            continue
+        try:
+            asset = original_asset_source(entry.get("source"), public_bucket=bucket)
+        except ValueError as error:
+            raise PublicationConflict(invalid) from error
+        path = entry.get("path")
+        if (
+            path != mounted + asset["path"]
+            or _owner(path, tuple(mounts)) != mount
+            or path in original_assets
+        ):
+            raise PublicationConflict(invalid)
+        original_assets[path] = entry["source"]
+    if len(original_assets) > 4:
+        raise PublicationConflict(invalid)
+    expected.update(original_assets)
+    graphs = [entry for entry in entries if entry.get("kind") == "release-manifest"]
+    graph_seal = None
+    if graphs:
+        if len(graphs) != 1 or graphs[0].get("path") != mounted + GRAPH_NAME:
+            raise PublicationConflict(invalid)
+        body = _graph_body(graphs[0])
+        graph_seal = (hashlib.sha256(body).hexdigest(), len(body), "application/json")
+        expected.add(mounted + GRAPH_NAME)
     first = next((f for f in entries if isinstance(f, dict) and f.get("path") == index), {})
     source = first.get("source", {})
     if not isinstance(source, dict):
@@ -285,7 +540,7 @@ def _withdrawal_objects(claim: dict[str, Any]) -> list[dict[str, Any]]:
             or candidate.get("schema") != "opengeo.framework-publication-plan.1.0.0"
             or candidate.get("privateOrigin") is not True
             or not isinstance(candidate.get("files"), list)
-            or len(candidate["files"]) > 8
+            or len(candidate["files"]) > 9
         ):
             raise PublicationConflict(invalid)
         prefix = candidate.get("targetPrefix")
@@ -305,7 +560,40 @@ def _withdrawal_objects(claim: dict[str, Any]) -> list[dict[str, Any]]:
             if path not in expected or path in names or _owner(path, tuple(mounts)) != mount:
                 raise PublicationConflict(invalid)
             names.add(path)
-            if entry.get("kind") == "copy":
+            content_type: Any = None
+            digest: Any = None
+            size: Any = None
+            if path == mounted + GRAPH_NAME and graph_seal:
+                if entry.get("kind") == "release-manifest":
+                    body = _graph_body(entry)
+                    actual = (hashlib.sha256(body).hexdigest(), len(body), "application/json")
+                elif entry.get("kind") == "copy":
+                    pin = entry.get("source", {})
+                    actual = tuple(
+                        pin.get(key) for key in ("checksumSha256", "sizeBytes", "contentType")
+                    )
+                else:
+                    raise PublicationConflict(invalid)
+                if actual != graph_seal:
+                    raise PublicationConflict(invalid)
+                digest, size, content_type = graph_seal
+            elif entry.get("kind") == "original-asset" and path in original_assets:
+                pin = entry.get("source", {})
+                expected_original = original_assets[path]
+                if any(
+                    pin.get(key) != expected_original.get(key)
+                    for key in (
+                        "originalAsset",
+                        "originalApproval",
+                        "sizeBytes",
+                        "checksumSha256",
+                        "contentType",
+                    )
+                ):
+                    raise PublicationConflict(invalid)
+                digest, size = pin["checksumSha256"], pin["sizeBytes"]
+                content_type = pin["contentType"]
+            elif entry.get("kind") == "copy":
                 pin = entry.get("source")
                 if (
                     not isinstance(pin, dict)
@@ -327,6 +615,7 @@ def _withdrawal_objects(claim: dict[str, Any]) -> list[dict[str, Any]]:
                     "checksumSha256": digest,
                     "sizeBytes": size,
                     "release": prefix.rsplit("/", 1)[1],
+                    **({"contentType": content_type} if content_type else {}),
                 }
             )
         # An intervening sibling release may already have omitted the pending
@@ -352,6 +641,214 @@ class S3PublicationStorage:
         if not self.private_origin:
             return b""
         return _private_redirect_body(location)
+
+    async def _original_head(
+        self,
+        source: dict[str, Any],
+        *,
+        destination: bool = False,
+        release: str | None = None,
+    ) -> dict[str, str] | None:
+        try:
+            asset = original_asset_source(source, public_bucket=self.public_bucket)
+        except ValueError as error:
+            raise PublicationConflict("publication_original_asset_invalid") from error
+        public = source["bucket"] == self.public_bucket
+        headers = {}
+        if source["bucket"] == asset["bucket"]:
+            headers["x-amz-expected-bucket-owner"] = asset["expectedBucketOwner"]
+        if source.get("etag"):
+            headers["if-match"] = source["etag"]
+        status, metadata, _ = await self.aws.request(
+            "s3",
+            "HEAD",
+            f"/{source['bucket']}/{source['objectKey']}",
+            query={"versionId": source["s3VersionId"]}
+            if source.get("s3VersionId")
+            and not destination
+            and not (public and source["s3VersionId"] == "null")
+            else {},
+            headers=headers,
+            maximum=8192,
+        )
+        if status == 404 and destination:
+            return None
+        _ok(status)
+        expected_hash = (
+            metadata.get("x-amz-meta-opengeo-sha256")
+            if public
+            else metadata.get("x-amz-meta-sha256")
+        )
+        # S3 omits this header on an unversioned public origin. "null" is a
+        # sentinel for an ETag-conditioned current object, not a real version.
+        version = metadata.get("x-amz-version-id")
+        if public:
+            version = version or "null"
+        if (
+            metadata.get("content-length") != str(asset["sizeBytes"])
+            or expected_hash != asset["checksumSha256"]
+            or (not public and (not version or version == "null"))
+            or (
+                public
+                and version == "null"
+                and not original_asset_etag_is_pinned(metadata.get("etag"))
+            )
+            or (source.get("etag") and metadata.get("etag") != source["etag"])
+            or (not destination and version != source.get("s3VersionId"))
+            or metadata.get("x-amz-server-side-encryption") not in {"AES256", "aws:kms"}
+        ):
+            raise PublicationConflict("publication_original_object_mismatch")
+        if public and (
+            metadata.get("content-type") != asset["contentType"]
+            or metadata.get("cache-control") != "no-cache"
+            or metadata.get("content-encoding")
+            or metadata.get("x-amz-meta-opengeo-original-asset") != checksum(asset)
+            or metadata.get("x-amz-meta-opengeo-original-approval")
+            != source["originalApproval"]["manifestChecksumSha256"]
+            or metadata.get("x-amz-meta-opengeo-release")
+            != (release or source["objectKey"].split("/", 2)[1])
+        ):
+            raise PublicationConflict("publication_original_object_mismatch")
+        return metadata
+
+    async def _apply_original(self, bucket: str, prefix: str, file: dict[str, Any]) -> None:
+        source = file["source"]
+        try:
+            asset = original_asset_source(source, public_bucket=self.public_bucket)
+        except ValueError as error:
+            raise PublicationConflict("publication_original_asset_invalid") from error
+        path = _path(file["path"])
+        if not path.endswith(asset["path"]):
+            raise PublicationConflict("publication_original_asset_invalid")
+        destination = {
+            **source,
+            "bucket": bucket,
+            "objectKey": f"{prefix}/{path}",
+            "s3VersionId": "pending",
+            "etag": None,
+        }
+        metadata = await self._original_head(source)
+        if metadata is None or not metadata.get("etag"):
+            raise PublicationConflict("publication_original_source_unavailable")
+
+        def verify_encryption(copied: dict[str, str]) -> None:
+            if any(
+                copied.get(field) != metadata.get(field)
+                for field in (
+                    "x-amz-server-side-encryption",
+                    "x-amz-server-side-encryption-aws-kms-key-id",
+                    "x-amz-server-side-encryption-bucket-key-enabled",
+                )
+            ):
+                raise PublicationConflict("publication_original_object_mismatch")
+
+        # Missing objects can return403 without bucket listing authority. Only
+        # this initial probe permits uncertainty; the conditional PUT protects
+        # existing bytes and every post-write/412 HEAD must prove the exact asset.
+        try:
+            existing = await self._original_head(
+                destination, destination=True, release=prefix.split("/")[1]
+            )
+        except PublicationConflict as error:
+            if str(error) != "publication_aws_rejected_403":
+                raise
+            existing = None
+        if existing is not None:
+            verify_encryption(existing)
+            return
+        headers = {
+            "if-none-match": "*",
+            "content-type": asset["contentType"],
+            "cache-control": "no-cache",
+            "x-amz-meta-opengeo-sha256": asset["checksumSha256"],
+            "x-amz-meta-opengeo-original-asset": checksum(asset),
+            "x-amz-meta-opengeo-original-approval": source["originalApproval"][
+                "manifestChecksumSha256"
+            ],
+            "x-amz-meta-opengeo-release": prefix.split("/")[1],
+            "x-amz-server-side-encryption": metadata["x-amz-server-side-encryption"],
+        }
+        for field in (
+            "x-amz-server-side-encryption-aws-kms-key-id",
+            "x-amz-server-side-encryption-bucket-key-enabled",
+        ):
+            if metadata.get(field):
+                headers[field] = metadata[field]
+        source_headers = {"if-match": metadata["etag"]}
+        if source["bucket"] == asset["bucket"]:
+            source_headers["x-amz-expected-bucket-owner"] = asset["expectedBucketOwner"]
+        # One bounded disk spool, never a complete original body in memory.
+        # Context cleanup covers transfer/hash/write/verification failures.
+        disk = os.statvfs("/tmp")
+        if disk.f_bavail * disk.f_frsize < asset["sizeBytes"] + 8_388_608:
+            raise PublicationDependencyUnavailable("publication_original_spool_unavailable")
+        with tempfile.TemporaryFile(prefix="opengeo-publication-original-", dir="/tmp") as spool:
+            status, downloaded, _ = await self.aws.request(
+                "s3",
+                "GET",
+                f"/{source['bucket']}/{source['objectKey']}",
+                query={}
+                if source["bucket"] == self.public_bucket and source["s3VersionId"] == "null"
+                else {"versionId": source["s3VersionId"]},
+                headers=source_headers,
+                maximum=asset["sizeBytes"],
+                response_file=spool,
+            )
+            _ok(status)
+            downloaded_version = downloaded.get("x-amz-version-id")
+            if source["bucket"] == self.public_bucket:
+                downloaded_version = downloaded_version or "null"
+            if (
+                downloaded.get("opengeo-stream-sha256") != asset["checksumSha256"]
+                or downloaded.get("opengeo-stream-size") != str(asset["sizeBytes"])
+                or downloaded_version != source["s3VersionId"]
+                or os.fstat(spool.fileno()).st_size != asset["sizeBytes"]
+            ):
+                raise PublicationConflict("publication_original_object_mismatch")
+            # The current public object can be replaced without a new version
+            # ID. Verify the GET's entity tag and complete HEAD proof as well
+            # as the streamed bytes before conditional PUT.
+            if (
+                source["bucket"] == self.public_bucket
+                and source["s3VersionId"] == "null"
+                and any(
+                    downloaded.get(field) != metadata.get(field)
+                    for field in (
+                        "etag",
+                        "content-length",
+                        "content-type",
+                        "cache-control",
+                        "content-encoding",
+                        "x-amz-meta-opengeo-sha256",
+                        "x-amz-meta-opengeo-original-asset",
+                        "x-amz-meta-opengeo-original-approval",
+                        "x-amz-meta-opengeo-release",
+                        "x-amz-server-side-encryption",
+                        "x-amz-server-side-encryption-aws-kms-key-id",
+                        "x-amz-server-side-encryption-bucket-key-enabled",
+                    )
+                )
+            ):
+                raise PublicationConflict("publication_original_object_mismatch")
+            spool.seek(0)
+            status, _, _ = await self.aws.request(
+                "s3",
+                "PUT",
+                f"/{bucket}/{prefix}/{path}",
+                headers=headers,
+                maximum=8192,
+                body_file=spool,
+                body_size=asset["sizeBytes"],
+                body_sha256=asset["checksumSha256"],
+            )
+            if status != 412:
+                _ok(status)
+        copied_metadata = await self._original_head(
+            destination, destination=True, release=prefix.split("/")[1]
+        )
+        if copied_metadata is None:
+            raise PublicationDependencyUnavailable("publication_original_copy_incomplete")
+        verify_encryption(copied_metadata)
 
     async def _listing(self, bucket: str, prefix: str) -> list[dict[str, Any]]:
         if bucket != self.public_bucket or not prefix.startswith("releases/") or ".." in prefix:
@@ -438,6 +935,7 @@ class S3PublicationStorage:
     ) -> list[dict[str, Any]]:
         excluded = _withdrawn_mounts(excluded_mounts, reserved_mounts)
         retained = retained_localized_files(previous_release_plan, prefix, bucket)
+        retained_originals = retained_original_files(previous_release_plan, prefix, bucket)
         files = await self._listing(bucket, prefix)
         # A newly provisioned, explicitly paired OAC host has no prior objects.
         # Never relax this check for an established release or website origin.
@@ -450,6 +948,32 @@ class S3PublicationStorage:
                 file for file in files if _owner(file["path"], reserved_mounts) not in excluded
             ]
         for file in files:
+            original = retained_originals.get(file["path"])
+            if original is not None:
+                file.update(
+                    {
+                        key: original[key]
+                        for key in (
+                            "checksumSha256",
+                            "contentType",
+                            "originalAsset",
+                            "originalApproval",
+                        )
+                    }
+                )
+                # Listing gives an ETag; HEAD pins the current version, or an
+                # explicit ETag-conditioned null sentinel on unversioned public
+                # origins, without downloading an inherited original's body.
+                file["s3VersionId"] = "pending"
+                metadata = await self._original_head(file, destination=True)
+                if metadata is None:
+                    raise PublicationConflict("publication_original_retained_object_missing")
+                file["s3VersionId"] = metadata.get("x-amz-version-id") or "null"
+                file["delivery"] = {
+                    "content-type": file["contentType"],
+                    "cache-control": "no-cache",
+                }
+                continue
             proof = retained.get(file["path"])
             if proof is not None:
                 if proof["sizeBytes"] != file["sizeBytes"]:
@@ -486,7 +1010,18 @@ class S3PublicationStorage:
         if bucket != self.public_bucket or not prefix.startswith("releases/framework-"):
             raise PublicationConflict("publication_write_scope_invalid")
         UUID(prefix.removeprefix("releases/framework-"))
-        if file["kind"] == "copy":
+        if file.get("kind") == "original-asset":
+            await self._apply_original(bucket, prefix, file)
+            return
+        if file["kind"] == "release-manifest":
+            try:
+                body = _graph_body(file)
+            except ValueError as error:
+                raise PublicationConflict("publication_graph_invalid") from error
+            if file["document"]["namespace"] != prefix:
+                raise PublicationConflict("publication_graph_scope_invalid")
+            headers = {"content-type": "application/json", "cache-control": "no-cache"}
+        elif file["kind"] == "copy":
             metadata, body = await self._read(
                 file["source"], maximum_bytes=file.get("maximumBytes", 33_554_432)
             )
@@ -532,6 +1067,33 @@ class S3PublicationStorage:
         await self._verify_file(bucket, prefix, file)
 
     async def _verify_file(self, bucket: str, prefix: str, file: dict[str, Any]) -> None:
+        if file.get("kind") == "original-asset":
+            source = {
+                **file["source"],
+                "bucket": bucket,
+                "objectKey": f"{prefix}/{file['path']}",
+                "s3VersionId": "pending",
+                "etag": None,
+            }
+            if (
+                await self._original_head(source, destination=True, release=prefix.split("/")[1])
+                is None
+            ):
+                raise PublicationConflict("publication_original_object_missing")
+            return
+        if file.get("kind") == "release-manifest":
+            expected = _graph_body(file)
+            status, headers, body = await self.aws.request(
+                "s3", "GET", f"/{bucket}/{prefix}/{file['path']}", maximum=len(expected)
+            )
+            _ok(status)
+            if (
+                body != expected
+                or headers.get("content-type") != "application/json"
+                or headers.get("x-amz-meta-opengeo-release") != prefix.rsplit("/", 1)[1]
+            ):
+                raise PublicationConflict("publication_written_graph_mismatch")
+            return
         source = file.get("source", {})
         if file.get("maximumBytes") == 100_663_296:
             localized_output_proof(source.get("localizedOutput"), source)
@@ -1097,7 +1659,7 @@ class CloudFrontPublicationEdge:
                 or metadata.get("x-amz-meta-opengeo-sha256") != item["checksumSha256"]
                 or metadata.get("x-amz-meta-opengeo-release") != item["release"]
                 or metadata.get("content-length") != str(item["sizeBytes"])
-                or metadata.get("content-type") != "text/html"
+                or metadata.get("content-type") != item.get("contentType", "text/html")
                 or not metadata.get("etag")
                 or not re.fullmatch(r"[A-Za-z0-9+/_=.-]{1,1024}", version)
             ):

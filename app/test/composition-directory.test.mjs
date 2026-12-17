@@ -52,3 +52,49 @@ it('excludes retained map tests, keeps raw pagination offsets and permits delibe
     assert.equal(new URL(related.href).searchParams.get('projectContext'),record.accessContainerId);
   } finally {root.dispose();globalThis.document=previous;dom.window.close();}
 });
+
+it('restores warm filters, pages and scroll without refetching and refreshes invalidated metadata', async () => {
+  const {createManagedDirectoryQueries} = await import('../src/lib/managedDirectoryQueries.js');
+  const queries = createManagedDirectoryQueries(); queries.activate('verified-owner/account');
+  const dom = new JSDOM('<body></body>'); const previous = globalThis.document; globalThis.document = dom.window.document;
+  let calls = 0, root;
+  const record = i => ({id: `10000000-0000-4000-8000-${String(i).padStart(12,'0')}`, name: `Water ${i}`, accessContainerId: '20000000-0000-4000-8000-000000000001', accessContainerName: 'Library',
+    status: 'active', version: 1, updatedAt: '2026-12-16T12:00:00Z'});
+  const adapter = {listCompositions: async options => {calls++; return options.offset ? [record(51)] : Array.from({length: 50}, (_, i) => record(i));}};
+  const mount = () => {root = CompositionDirectory({adapter, queries, queryScope: 'verified-owner/account', isCurrent: async () => true}); document.body.replaceChildren(root);};
+  const wait = async () => {for (let i = 0; i < 100; i++) {if (root.dataset.state === 'ready') return; await new Promise(resolve => setTimeout(resolve, 5));} assert.fail('list did not settle');};
+  try {
+    mount(); await wait();
+    root.querySelector('input[type=search]').value = 'Water';
+    root.querySelector('select').dispatchEvent(new dom.window.Event('change')); await wait();
+    [...root.querySelectorAll('button')].find(button => button.textContent === 'Load more Projects').click(); await wait();
+    root.scrollTop = 77;
+    const count = calls;
+    root.dispose(); mount();
+    assert.equal(root.dataset.state, 'ready');
+    assert.equal(root.querySelector('input[type=search]').value, 'Water');
+    assert.equal(root.querySelectorAll('tbody tr').length, 51);
+    assert.equal(root.scrollTop, 77); assert.equal(calls, count, 'Warm return must not read the summary API');
+    queries.invalidate('compositions'); root.dispose(); mount(); await wait();
+    assert.equal(calls, count + 1);
+    assert.equal(root.querySelector('input[type=search]').value, 'Water', 'Metadata invalidation preserves scoped search preferences');
+    assert.equal(root.querySelectorAll('tbody tr').length, 50);
+  } finally {root?.dispose(); globalThis.document = previous; dom.window.close();}
+});
+
+it('preserves existing rows and retries a failed new search at offset zero', async () => {
+  const dom = new JSDOM('<body></body>'); const previous = globalThis.document; globalThis.document = dom.window.document;
+  const calls = []; let fail = false;
+  const row = {id: '10000000-0000-4000-8000-000000000001', name: 'Original', accessContainerId: '20000000-0000-4000-8000-000000000001', accessContainerName: 'Library', status: 'active', version: 1, updatedAt: '2026-12-16T12:00:00Z'};
+  const root = CompositionDirectory({adapter: {listCompositions: async options => {calls.push(options); if (fail) throw Error('temporary'); return [row];}}});
+  document.body.append(root);
+  const wait = async state => {for (let i = 0; i < 100; i++) {if (root.dataset.state === state) return; await new Promise(resolve => setTimeout(resolve, 5));} assert.fail('list did not settle');};
+  try {
+    await wait('ready'); fail = true;
+    root.querySelector('input').value = 'new query'; root.querySelector('select').dispatchEvent(new dom.window.Event('change'));
+    assert.equal(root.querySelectorAll('tbody tr').length, 1);
+    await wait('error'); assert.equal(root.querySelectorAll('tbody tr').length, 1);
+    fail = false; [...root.querySelectorAll('button')].find(button => button.textContent === 'Retry Projects').click();
+    await wait('ready'); assert.equal(calls.at(-1).offset, 0); assert.equal(calls.at(-1).query, 'new query');
+  } finally {root.dispose(); globalThis.document = previous; dom.window.close();}
+});

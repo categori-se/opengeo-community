@@ -3,10 +3,12 @@ import {
   clearBrowserSession,
   clearSelectedOrganization,
   getAccessToken,
+  getSessionGeneration,
   getSelectedOrganization,
   selectOrganization
 } from "./auth.js";
 import {retainedEditorIdentityStatus} from './retainedProjectScope.js';
+import {managedDirectoryQueries, observeDirectoryMutations} from './managedDirectoryQueries.js';
 
 export async function createPlatformAdapter({
   catalog = null,
@@ -31,15 +33,20 @@ export async function createPlatformAdapter({
     fetchImplementation
   });
   client.kind = "api";
+  observeDirectoryMutations(client);
+  client.sessionGenerationProvider = () => getSessionGeneration(storage);
   client.selectOrganization = (organizationId) => {
+    if (organizationId !== selectedOrganizationId) managedDirectoryQueries(client).clear();
     selectOrganization(organizationId, storage);
     selectedOrganizationId = organizationId;
   };
   client.clearSession = () => {
+    managedDirectoryQueries(client).clear();
     clearBrowserSession(storage);
     selectedOrganizationId = null;
   };
   client.clearOrganization = () => {
+    managedDirectoryQueries(client).clear();
     clearSelectedOrganization(storage);
     selectedOrganizationId = null;
   };
@@ -118,8 +125,8 @@ export async function loadDirectoryCore(adapter, {signal, onProgress = () => {},
     try {
       session = await adapter.getSession({signal});
     } catch (error) {
-      // The SDK owns bounded database-resume recovery and one generic identity retry.
-      // Do not add another session retry inside this directory load.
+      // The SDK already retries a temporarily unavailable identity store once.
+      // Leave further recovery to the startup backoff instead of repeating it here.
       if (error?.status === 403 && adapter.clearOrganization) {
         signal?.throwIfAborted();
         adapter.clearOrganization();

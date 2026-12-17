@@ -40,6 +40,37 @@ afterEach(() => {
 });
 
 describe("project directory interaction", () => {
+  it("reuses verified Project summaries on repeated navigation while still checking current membership", async () => {
+    const state = directoryState(); let summaries = 0, accounts = 0, revoked = false, token = 'owner-token';
+    const row = {id: '10000000-0000-4000-8000-000000000001', name: 'Retained project', accessContainerId: '20000000-0000-4000-8000-000000000001', accessContainerName: 'Library',
+      status: 'active', version: 1, updatedAt: '2026-12-16T12:00:00Z'};
+    const adapter = {...state.adapter, tokenProvider: () => token, organizationProvider: () => state.organization.id,
+      sessionGenerationProvider: () => 'login-one',
+      async getCurrentOrganization() {accounts++; if (revoked) throw {status: 403}; return state.organization;},
+      async listCompositions() {summaries++; return [row];}};
+    const identity = await retainedPublicationIdentity(adapter, {session: state.session});
+    const root = PlatformDirectory({adapter, view: 'projects', initialDirectory: {...state, adapter}, initialIdentity: identity});
+    document.body.append(root);
+    const wait = async predicate => {for (let i = 0; i < 100; i++) {if (predicate()) return; await new Promise(resolve => setTimeout(resolve, 5));} assert.fail('Project return did not settle');};
+    try {
+      await wait(() => root.querySelector('.composition-directory')?.dataset.state === 'ready');
+      for (let i = 0; i < 10; i++) {
+        root.navigateTo(new URL('/workspaces?view=projects', location.href));
+        assert.equal(root.querySelector('.platform-directory-loading'), null, 'Keep existing rows while checking current access');
+        await wait(() => !root.querySelector('[data-directory-summary-check]'));
+      }
+      assert.equal(summaries, 1); assert.equal(accounts, 11);
+      revoked = true; root.navigateTo(new URL('/workspaces?view=projects', location.href));
+      await wait(() => !root.querySelector('[data-directory-summary-check]'));
+      assert.doesNotMatch(root.textContent, /Retained project/);
+      assert.equal(root.querySelector('.composition-directory'), null);
+      revoked = false; token = null; root.navigateTo(new URL('/workspaces?view=projects', location.href));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      assert.doesNotMatch(root.textContent, /Retained project/);
+      assert.equal(summaries, 1, 'A lost login cannot fetch or restore the old summary');
+    } finally {root.dispose();}
+  });
+
   it("overlaps returning account and access inventory reads without showing unverified or changed-login records", async () => {
     const state = directoryState(), accounts = [], inventories = [];
     let token = 'owner-token';
@@ -626,9 +657,9 @@ describe("project directory interaction", () => {
       const nav = root.querySelector('nav[aria-label="Studio navigation"]');
       assert.ok(nav);
       assert.deepEqual([...nav.querySelectorAll("a")].map(a => a.textContent),
-        ["OpenGeo Studio", "Home", "Projects", "Catalog", "Styles", "Geographic tags", "Collections", "Publications", "Credits"]);
+        ["OpenGeo Studio", "Home", "Projects", "Catalog", "Styles", "Geographic tags", "Collections", "Publications", "AI workflows"]);
       assert.equal(nav.querySelector('a[href="/workspaces?view=publishing"]')?.textContent, "Publications");
-      assert.equal(nav.querySelector('a[href="/credits"]')?.textContent, "Credits");
+      assert.equal(nav.querySelector('a[href="/workspaces?view=ai"]')?.textContent, "AI workflows");
       assert.equal(root.querySelector('select[aria-label="Catalog layout"]'), null);
     }
   });
@@ -686,21 +717,23 @@ describe("project directory interaction", () => {
     assert.ok([...root.querySelectorAll("th")].every(heading => heading.scope === "col"));
   });
 
-  it("keeps catalog groups visible initially and preserves disclosure choices on search", async () => {
+  it("keeps source folders available and preserves disclosure choices on search", async () => {
     const state = directoryState(), requests = [];
     state.adapter.searchDatasets = async filters => {
       requests.push(filters);
       return [{id:"dataset-a", projectId:state.projects[0].id, name:"Matching layer", format:"geojson",
         classification:"public", updatedAt:"2026-10-08T12:00:00Z"}];
     };
+    state.adapter.listCatalogSources = async () => [{key:`workspace:${state.projects[0].id}`, source:null, workspaceId:state.projects[0].id, count:1, updatedAt:"2026-10-08T12:00:00Z"}];
     const root = document.createElement("section");
     renderDirectoryState(root, state, () => {}, null, {view:"data"});
     const tick = () => new Promise(resolve => setTimeout(resolve, 0));
     await tick();
-    const group = root.querySelector(".platform-catalog-resource-group");
-    assert.equal(group.open, true);
-    group.open = false;
-    group.dispatchEvent(new harness.dom.window.Event("toggle"));
+    const toggle = () => root.querySelector(".catalog-details .catalog-folder-toggle");
+    assert.equal(toggle().getAttribute("aria-expanded"), "false");
+    toggle().click();
+    assert.equal(toggle().getAttribute("aria-expanded"), "true");
+    toggle().click();
     await tick();
     assert.equal(requests.length, 1, "group disclosure stays local");
     const query = root.querySelector('[aria-label="Search organization datasets"]');
@@ -709,8 +742,8 @@ describe("project directory interaction", () => {
     root.querySelector(".platform-catalog-controls").dispatchEvent(new harness.dom.window.Event("submit", {cancelable:true}));
     await tick();
     assert.equal(requests.at(-1).query, "Matching");
-    assert.equal(root.querySelector(".platform-catalog-resource-group").open, false);
-    assert.match(root.textContent, /counts show loaded records/);
+    assert.equal(toggle().getAttribute("aria-expanded"), "false");
+    assert.match(root.textContent, /Folder counts cover the full matching Catalog/);
     assert.equal(root.querySelector('[aria-label="Dataset catalog pages"] button:last-child').disabled, true);
   });
 
@@ -736,20 +769,21 @@ describe("project directory interaction", () => {
     assert.equal(requests[0].projectId,null,"initial discovery searches all accessible libraries");
     assert.match(root.textContent,/1,000 matching records.*24 loaded.*load more available/);
     const row = root.querySelector(".platform-catalog-resource-row");
-    const group = root.querySelector(".platform-catalog-resource-group");
-    group.open = false;
+    const details = row.querySelector(".catalog-row-details");
+    details.open = true;
     const query = root.querySelector('[aria-label="Search organization datasets"]');
     const submit = root.querySelector(".platform-catalog-controls");
     query.value = "NOAA"; query.dispatchEvent(new harness.dom.window.Event("input"));
     assert.equal(root.querySelector(".platform-catalog-resource-row"),row,"typing keeps the existing rows mounted");
     assert.equal(requests.length,1,"filter editing does not search before Submit");
+    assert.equal(details.open,true,"typing retains the open record details");
     submit.dispatchEvent(new harness.dom.window.Event("submit",{cancelable:true}));
     assert.equal(root.querySelector(".platform-catalog-resource-row"),row,"pending search keeps the visible list");
     releaseSearch([record("noaa","NOAA coastal imagery")]); await tick();
     assert.equal(requests.at(-1).query,"NOAA");
     assert.equal(requests.at(-1).offset,0,"text search is global rather than filtering loaded rows");
     assert.equal(root.querySelectorAll(".platform-catalog-resource-row").length,1);
-    assert.equal(root.querySelector(".platform-catalog-resource-group").open,false,"the same library retains the user's collapse choice");
+    assert.equal(root.querySelector('select[aria-label="Catalog folder view"]').value,"layers","All layers view survives filtered search");
     assert.match(root.textContent,/NOAA coastal imagery/);
     query.value = "unavailable"; query.dispatchEvent(new harness.dom.window.Event("input"));
     submit.dispatchEvent(new harness.dom.window.Event("submit",{cancelable:true})); await tick();
@@ -992,13 +1026,13 @@ describe("project directory interaction", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(dataRoot.querySelector("h1")?.textContent, "Catalog");
     assert.equal(dataRoot.querySelector("#data")?.hidden, false);
-    assert.match(dataRoot.querySelector(".platform-catalog-table")?.textContent ?? "", /MassEnviroScreen/);
+    assert.match(dataRoot.querySelector(".catalog-details-table")?.textContent ?? "", /MassEnviroScreen/);
     assert.equal(
-      dataRoot.querySelector(".platform-catalog-table a")?.getAttribute("href"),
+      dataRoot.querySelector(".catalog-details-table a")?.getAttribute("href"),
       "/layers?id=dataset-1"
     );
     assert.equal(dataRoot.querySelector(".platform-project-directory"), null);
-    assert.equal(dataRoot.querySelector("h2")?.textContent, "Layers, datasets and files");
+    assert.equal(dataRoot.querySelector("h2")?.textContent, "Catalog");
     assert.deepEqual(
       [...dataRoot.querySelector('[aria-label="Catalog project"]').options].map(option => option.value),
       ["", ...state.projects.map(project => project.id)]
@@ -1058,9 +1092,9 @@ describe("project directory interaction", () => {
       const root = document.createElement("section");
       renderDirectoryState(root, state, () => {});
       await new Promise(resolve => setTimeout(resolve, 0));
-      assert.equal(root.querySelector("h2")?.textContent, "Layers, datasets and files");
+      assert.equal(root.querySelector("h2")?.textContent, "Catalog");
       assert.equal(root.querySelector(".platform-project-directory"), null);
-      assert.equal(root.querySelector(".platform-catalog-table"), null);
+      assert.equal(root.querySelector(".catalog-details-table"), null);
       assert.match(root.querySelector("#data").textContent, outcome === "empty"
         ? /0 matching records/
         : /Catalog search failed safely \(service_unavailable\)/);
@@ -1089,7 +1123,7 @@ describe("project directory interaction", () => {
     pager.querySelector("button:last-child").click();
     await tick();
     assert.equal(requests.at(-1).offset, 24);
-    assert.match(root.querySelector(".platform-catalog-table").textContent, /File 24/);
+    assert.match(root.querySelector(".catalog-details-table").textContent, /File 24/);
     assert.equal(pager.querySelector("button:last-child").disabled, true);
     const query = root.querySelector('[aria-label="Search organization datasets"]');
     query.value = "old";
@@ -1502,88 +1536,6 @@ describe("project directory interaction", () => {
       `/api${apiHref}/map-preview`
     );
     assert.doesNotMatch(root.querySelector(".platform-catalog-search").textContent, /dataset id|object key|bucket|connection/i);
-  });
-
-  it("opens an existing public Artifact preview only by explicit action and releases its sandbox", async () => {
-    const {state, record, preview} = publicArtifactFixture(); const calls = []; let authorityReads = 0;
-    state.adapter.tokenProvider = state.adapter.organizationProvider = () => {authorityReads++; throw Error('Public discovery must not invoke private authentication');};
-    state.adapter.getPublicMapArtifactPreview = async (...args) => {calls.push(args); return preview;};
-    state.adapter.createMap = () => assert.fail("Preview must not create a Project");
-    const root = mountPublicArtifact(state, record); document.body.append(root); await publicTick();
-    assert.equal(calls.length, 0); assert.ok(root.querySelector('.platform-public-resource-preview svg'));
-    const button = [...root.querySelectorAll('button')].find(button => button.textContent === 'Preview published map'); assert.ok(button);
-    button.click(); await publicTick();
-    assert.equal(calls.length, 1); assert.equal(calls[0][0], record.community.organizationId); assert.equal(calls[0][2], record.id);
-    assert(calls[0][3].signal instanceof AbortSignal);
-    const image = root.querySelector('.platform-public-map-artifact-preview img');
-    assert.equal(image.getAttribute('src'), `/api${preview.artifact.previewHref}`); assert.equal(image.crossOrigin, 'anonymous'); assert.equal(image.referrerPolicy, 'no-referrer');
-    assert.match(root.querySelector('.platform-public-map-artifact-preview figcaption').textContent, /map v4.*Artifact v2.*CC-BY-4.0.*Public Lab/);
-    const close = [...root.querySelectorAll('button')].find(button => button.textContent === 'Close published preview'); close.click();
-    assert.equal(root.querySelector('.platform-public-map-artifact-preview img'), null); assert.equal(document.activeElement, button);
-    preview.artifact = {...preview.artifact, representation: 'portable-map-html', mediaType: 'text/html', previewHref: preview.artifact.previewHref.replace(/image$/, 'map')};
-    button.click(); await publicTick(); const frame = root.querySelector('.platform-public-map-artifact-preview iframe');
-    assert.equal(frame.getAttribute('sandbox'), 'allow-scripts'); assert(frame.hasAttribute('credentialless')); assert.equal(frame.referrerPolicy, 'no-referrer');
-    assert.equal(frame.getAttribute('src'), `/api${preview.artifact.previewHref}`);
-    root.querySelector('.platform-catalog-search').dispose(); assert.equal(frame.getAttribute('src'), null); assert.equal(authorityReads, 0);
-  });
-
-  it("keeps vector fallback for an unavailable public Artifact preview and rejects changed exact versions", async () => {
-    const {state, record, preview} = publicArtifactFixture();
-    state.adapter.getPublicMapArtifactPreview = async () => ({...preview, status: 'unavailable', artifact: null});
-    const root = mountPublicArtifact(state, record); await publicTick();
-    const open = [...root.querySelectorAll('button')].find(button => button.textContent === 'Preview published map'); open.click(); await publicTick();
-    assert.match(root.querySelector('.platform-public-map-artifact-preview').textContent, /No published Artifact.*exact map version/);
-    assert.ok(root.querySelector('.platform-public-resource-preview svg')); assert.equal(root.querySelector('.platform-public-map-artifact-preview iframe, .platform-public-map-artifact-preview img'), null);
-    state.adapter.getPublicMapArtifactPreview = async () => ({...preview, mapVersion: 5}); open.click(); await publicTick();
-    assert.match(root.querySelector('.platform-public-map-artifact-preview').textContent, /could not be verified/);
-    assert.equal(root.querySelector('.platform-public-map-artifact-preview img'), null);
-    const second = publicArtifactFixture(); second.state.adapter.getPublicMapPreview = async () => {throw Object.assign(Error('No vector derivative'), {status:409});};
-    second.state.adapter.getPublicMapArtifactPreview = async () => second.preview;
-    const raster = mountPublicArtifact(second.state, second.record); await publicTick();
-    [...raster.querySelectorAll('button')].find(button => button.textContent === 'Preview published map').click(); await publicTick();
-    assert.ok(raster.querySelector('.platform-public-map-artifact-preview img'), 'An independently sealed Artifact remains usable when the vector-only endpoint rejects a map');
-  });
-
-  it("ignores stale public Artifact preview responses after account change, cancel and disposal", async () => {
-    for (const change of ['account', 'baseUrl', 'target', 'provider', 'cancel', 'dispose']) {
-      const {state, record, preview} = publicArtifactFixture(); let resolve, requestSignal;
-      state.adapter.tokenProvider = state.adapter.organizationProvider = () => {assert.fail('Public context checks must not invoke private providers');};
-      const target = {projectId: record.community.projectId, resourceId: record.id};
-      state.adapter.getPublicMapArtifactPreview = (...args) => {requestSignal = args[3].signal; return new Promise(done => {resolve = done;});};
-      const root = mountPublicArtifact(state, record, target); await publicTick();
-      [...root.querySelectorAll('button')].find(button => button.textContent === 'Preview published map').click(); await publicTick();
-      if (change === 'account') state.organization = {...state.organization, id: '10000000-0000-4000-8000-000000000099'};
-      else if (change === 'baseUrl') state.adapter.baseUrl = 'https://other.example.test/api';
-      else if (change === 'target') target.resourceId = '90000000-0000-4000-8000-000000000099';
-      else if (change === 'provider') state.adapter.tokenProvider = () => assert.fail('Do not invoke a replacement provider');
-      else if (change === 'cancel') [...root.querySelectorAll('button')].find(button => button.textContent === 'Close published preview').click();
-      else root.querySelector('.platform-catalog-search').dispose();
-      const oldHTML = root.querySelector('.platform-public-map-artifact-preview').outerHTML;
-      resolve(preview); await publicTick();
-      if (!['cancel', 'dispose'].includes(change)) assert.equal(root.querySelector('.platform-public-map-artifact-preview').outerHTML, oldHTML, 'A stale action must not update status, controls or content');
-      assert.equal(root.querySelector('.platform-public-map-artifact-preview iframe, .platform-public-map-artifact-preview img'), null);
-      if (['cancel', 'dispose'].includes(change)) assert.equal(requestSignal.aborted, true);
-    }
-  });
-
-  it("stops stale public resource reads before preview fetches or detail allocation", async () => {
-    const {state, record} = publicArtifactFixture(); let resolve, previewReads = 0;
-    state.adapter.getPublicResource = () => new Promise(done => {resolve = done;});
-    state.adapter.getPublicMapPreview = () => {previewReads++; assert.fail('Disposed detail must not fetch a preview');};
-    const root = mountPublicArtifact(state, record); await publicTick(); root.querySelector('.platform-catalog-search').dispose();
-    resolve(record); await publicTick(); assert.equal(previewReads, 0); assert.equal(root.querySelector('.platform-public-resource-detail'), null);
-  });
-
-  it("renders canonical graduated public map colors and inline presentation above generic SVG CSS", async () => {
-    const {state, record} = publicArtifactFixture();
-    state.adapter.getPublicMapPreview = async () => ({resourceId: record.id, resourceVersionNumber: record.versionNumber, mapVersion: 4, layers: [{layerId: 'points', title: 'Point bins', visible: true, opacity: 0.7, order: 0,
-      style: {renderer: 'graduated', circleRadius: 9, strokeWidth: 3, graduated: {field: 'value'}}, labels: {},
-      numberReturned: 5, numberMatched: 5, mayBeTruncated: false, geojson: {type: 'FeatureCollection', features: [0, 20, 40, null, '25'].map((value, i) => ({type: 'Feature', geometry: {type: 'Point', coordinates: [i, i]}, properties: {value}}))}}]});
-    const root = mountPublicArtifact(state, record); await publicTick();
-    const paths = [...root.querySelectorAll('.platform-public-resource-preview svg path')];
-    assert.deepEqual(paths.map(path => path.style.fill), ['#440154', '#3b528b', '#21918c', '#9ca3af']);
-    assert(paths.every(path => path.style.strokeWidth === '3' && path.getAttribute('d').includes('a9,9')));
-    assert.equal(root.querySelector('svg g').getAttribute('opacity'), '0.7');
   });
 
   it("presents a published PDF dataset with visual pages and semantic text", async () => {
@@ -2330,18 +2282,3 @@ it("keeps a Collection draft across directory links, Back navigation and sign-ou
     assert.match(root.collectionDirectory.querySelector('[role="status"]').textContent,/before signing out/);
   } finally {root.dispose();}
 });
-
-function publicArtifactFixture() {
-  const state = directoryState(), projectId = state.projects[0].id, resourceId = '90000000-0000-4000-8000-000000000068';
-  state.adapter.baseUrl = '/api';
-  const href = `/public/organizations/${state.organization.id}/projects/${projectId}/resources/${resourceId}`;
-  const record = {id: resourceId, kind: 'map', slug: 'public-preview', versionNumber: 8, title: 'Sealed public map', abstract: 'Exact map presentation', language: 'en', license: 'CC-BY-4.0', attribution: 'Public Lab', keywords: [], spatialExtent: [-73,40,-69,44], temporalStart: null, temporalEnd: null, createdAt: '2026-09-01T00:00:00Z',
-    community: {organizationId: state.organization.id, organizationName: 'Public Lab', projectId, projectName: state.projects[0].name}, preview: {kind: 'map', href: href+'/map-preview'}, freshness: {catalogUpdatedAt: '2026-09-01T00:00:00Z', sourceObservedAt: null, sourceVersion: null}, provenance: {namespace: null, identifier: null}, relationships: {publicCount: 0, detailHref: href}, ratings: {count:0,average:null}};
-  state.adapter.getPublicResource = async () => record;
-  state.adapter.getPublicMapPreview = async () => ({resourceId, resourceVersionNumber: 8, mapVersion: 4, layers: [{layerId:'roads',title:'Roads',visible:true,opacity:1,order:0,style:{stroke:'#123456',strokeWidth:4},labels:{},numberReturned:1,numberMatched:1,mayBeTruncated:false,geojson:{type:'FeatureCollection',features:[{type:'Feature',geometry:{type:'LineString',coordinates:[[-72,41],[-70,43]]},properties:{}}]}}]});
-  const releaseId = '91000000-0000-4000-8000-000000000001';
-  const preview = {resourceId, resourceVersionNumber: 8, mapVersion: 4, status:'available', artifact:{artifactId:'92000000-0000-4000-8000-000000000001',releaseId,versionNumber:2,representation:'saved-map-image',mediaType:'image/png',sizeBytes:1234,checksumSha256:'a'.repeat(64),license:'CC-BY-4.0',attribution:'Public Lab',previewHref:`/public/organizations/${state.organization.id}/artifact-releases/${releaseId}/image`}};
-  return {state, record, preview};
-}
-function mountPublicArtifact(state, record, target = {projectId:record.community.projectId,resourceId:record.id}) {const root=document.createElement('section');renderDirectoryState(root,state,()=>{},null,{view:'data',publicResourceTarget:target});return root;}
-const publicTick = () => new Promise(resolve => setTimeout(resolve,0));

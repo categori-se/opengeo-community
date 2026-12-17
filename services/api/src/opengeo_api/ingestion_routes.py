@@ -164,9 +164,11 @@ class RequestModel(BaseModel):
 
 
 class DatasetResponse(BaseModel):
+    catalog_default: dict[str, Any] | None = None
     spatial_search_available: bool | None = None
     preservation_summary: dict[str, Any] | None = None
     source_spatial_metadata: dict[str, Any] | None = None
+    catalog_source: dict[str, Any] | None = None
     catalog_match_count: int | None = None
     id: UUID
     project_id: UUID
@@ -318,6 +320,11 @@ PageDependency = Annotated[Page, Depends(page_parameters)]
 
 
 def catalog_filter_parameters(
+    source_url: Annotated[str | None, Query(max_length=2048)] = None,
+    sort_by: Literal["modified", "name", "type", "source"] = "modified",
+    sort_desc: bool = True,
+    include_unregistered_defaults: bool = False,
+    defaults_only: bool = False,
     bbox: Annotated[str | None, Query(max_length=200)] = None,
     place_uri: Annotated[
         str | None,
@@ -355,6 +362,9 @@ def catalog_filter_parameters(
         except ValueError as error:
             raise HTTPException(status_code=422, detail="catalog_bbox_invalid") from error
     return CatalogFilters(
+        source_url=source_url, sort_by=sort_by, sort_desc=sort_desc,
+        include_unregistered_defaults=include_unregistered_defaults,
+        defaults_only=defaults_only,
         bbox=parsed_bbox,
         place_uri=place_uri,
         query=query.strip() if query else None,
@@ -396,6 +406,7 @@ async def execute_ingestion[ResponseT](operation: Awaitable[ResponseT]) -> Respo
 
 def dataset_response(dataset: Dataset) -> DatasetResponse:
     return DatasetResponse(
+        catalog_default=dataset.catalog_default,
         id=dataset.dataset_id,
         project_id=dataset.project_id,
         name=dataset.name,
@@ -412,6 +423,7 @@ def dataset_response(dataset: Dataset) -> DatasetResponse:
         spatial_search_available=dataset.spatial_search_available,
         preservation_summary=dataset.preservation_summary,
         source_spatial_metadata=dataset.source_spatial_metadata,
+        catalog_source=dataset.catalog_source,
         catalog_match_count=dataset.catalog_match_count,
         extent=dataset.extent,
         crs=dataset.crs,
@@ -537,6 +549,41 @@ async def layer_catalog(
     return [LayerCatalogResponse.model_validate(record) for record in records]
 
 
+class CatalogRegistrationRequest(RequestModel):
+    registered: bool
+
+
+class CatalogRegistrationResponse(BaseModel):
+    dataset_id: UUID
+    registered: bool
+
+
+@router.put("/datasets/{dataset_id}/catalog-registration", response_model=CatalogRegistrationResponse)
+async def set_catalog_registration(
+    dataset_id: UUID,
+    payload: CatalogRegistrationRequest,
+    session: Annotated[AuthSession, Depends(current_session)],
+    repository: Annotated[IngestionRepository, Depends(repository_from_request)],
+) -> CatalogRegistrationResponse:
+    result = await execute_ingestion(repository.set_catalog_registration(
+        tenant_context(session), dataset_id, payload.registered
+    ))
+    return CatalogRegistrationResponse(dataset_id=dataset_id, registered=result)
+
+
+@router.get("/catalog/source-groups")
+async def catalog_source_groups(
+    response: Response,
+    session: Annotated[AuthSession, Depends(current_session)],
+    repository: Annotated[IngestionRepository, Depends(repository_from_request)],
+    filters: CatalogFiltersDependency,
+    client_id: UUID | None = None, project_id: UUID | None = None,
+) -> list[dict[str, Any]]:
+    response.headers["Cache-Control"] = "no-store"
+    return await execute_ingestion(repository.catalog_source_groups(
+        tenant_context(session), filters, client_id=client_id, project_id=project_id))
+
+
 @router.get("/datasets", response_model=list[DatasetResponse])
 async def catalog(
     session: Annotated[AuthSession, Depends(current_session)],
@@ -623,6 +670,7 @@ class DatasetKnowledgeResponse(BaseModel):
     created_by: UUID | None
     created_at: datetime | None
     can_edit: bool
+    suggestion_reviews: list[dict[str, Any]] = Field(default_factory=list)
 
 
 @router.get("/datasets/{dataset_id}/metadata", response_model=DatasetKnowledgeResponse)
