@@ -26,6 +26,12 @@ export interface ServerlessApiStackProps extends StackProps {
   readonly imageDigest: string;
   readonly observableBuilderImageDigest: string;
   readonly additionalCognitoClientIds?: string;
+  readonly publicApiBaseUrl?: string;
+  readonly mcpResourceUrl?: string;
+  readonly mcpAllowedOrigins?: string;
+  readonly enableAssistant?: boolean;
+  readonly enableAssistantMcp?: boolean;
+  readonly assistantFirstPartyClientIds?: string;
   readonly accountRequestOrganizationId?: string;
   readonly accountRequestReviewerUserId?: string;
   readonly observablePreviewPrivateKeySecretArn?: string;
@@ -61,6 +67,27 @@ export class ServerlessApiStack extends Stack {
     super(scope, id, props);
 
     const {config, foundation, imageDigest} = props;
+    const publicApiBaseUrl = props.publicApiBaseUrl;
+    if (publicApiBaseUrl !== undefined) {
+      let valid = false;
+      try {
+        const parsed = new URL(publicApiBaseUrl);
+        const path = parsed.pathname === "/" ? "" : parsed.pathname;
+        valid = typeof publicApiBaseUrl === "string"
+          && parsed.protocol === "https:" && !parsed.username && !parsed.password
+          && !parsed.search && !parsed.hash
+          && publicApiBaseUrl === parsed.origin + path
+          && parsed.hostname.length <= 253
+          && parsed.hostname.split(".").every(label =>
+            /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+          && (!path || path.split("/").slice(1).every(segment =>
+            segment !== "." && segment !== ".." && /^[A-Za-z0-9._~-]+$/.test(segment)));
+      } catch { /* Invalid operator URLs fail before synthesizing the API. */ }
+      if (!valid) throw new Error("publicApiBaseUrl must be a canonical HTTPS API base URL");
+    }
+    if (props.enableAssistantMcp && (!props.enableAssistant || !props.mcpResourceUrl)) {
+      throw new Error("AI MCP requires enabled assistance and its explicit resource URL");
+    }
     if (props.enableManagedAnalysis === true) {
       if (!props.analysisQueue || !props.analysisControllerFunction || !props.analysisRuntimeProfiles) {
         throw new Error("Managed analysis requires its isolated queue, controller and complete runtime profiles");
@@ -137,6 +164,11 @@ export class ServerlessApiStack extends Stack {
       resourceName: `opengeo/${config.stage}/browser-connections/*`,
       arnFormat: ArnFormat.COLON_RESOURCE_NAME
     });
+    const aiConnectionSecretArn = this.formatArn({
+      service: "secretsmanager", resource: "secret",
+      resourceName: `opengeo/${config.stage}/ai-connections/*`,
+      arnFormat: ArnFormat.COLON_RESOURCE_NAME
+    });
     const apiRepository = ecr.Repository.fromRepositoryAttributes(
       this,
       "ImportedApiRepository",
@@ -165,33 +197,26 @@ export class ServerlessApiStack extends Stack {
       })]
     }));
 
-    this.apiFunction = new lambda.DockerImageFunction(this, "ApiFunction", {
-      functionName: `opengeo-${config.stage}-api`,
-      description: "OpenGeo request-driven API; no provisioned compute or VPC attachment",
-      code: lambda.DockerImageCode.fromEcr(apiRepository, {
-        tagOrDigest: imageDigest
-      }),
-      architecture: lambda.Architecture.ARM_64,
-      // More request-time CPU reduces the measured production cold-start delay;
-      // provisioned concurrency remains disabled, so this adds no idle compute.
-      memorySize: config.stage === "production" ? 2048 : 1024,
-      ephemeralStorageSize: Size.mebibytes(512),
-      timeout: Duration.seconds(29),
-      role: apiExecutionRole,
-      reservedConcurrentExecutions:
-        config.stage === "production" ? 64 : config.stage === "staging" ? 16 : 4,
-      logGroup: apiLogGroup,
-      environment: {
+    const runtimeEnvironment: Record<string, string> = {
         // The API runtime has deployment modes for security behavior rather
         // than infrastructure labels. The separately addressed demo is a
         // production-grade managed deployment with smaller capacity limits.
         OPEN_GEO_ENV: config.stage === "demo" ? "production" : config.stage,
         OPEN_GEO_EXPOSE_DOCS: "false",
+        ...(props.enableAssistant ? {OPEN_GEO_ASSISTANT_ENABLED: "true",
+          OPEN_GEO_ASSISTANT_WORKER_FUNCTION_NAME: `opengeo-${config.stage}-assistant`,
+          ...(props.assistantFirstPartyClientIds ? {OPEN_GEO_ASSISTANT_FIRST_PARTY_CLIENT_IDS: props.assistantFirstPartyClientIds} : {}),
+          ...(props.enableAssistantMcp && props.mcpResourceUrl ? {OPEN_GEO_MCP_ASSISTANT_SCOPE: `${props.mcpResourceUrl}/assist`} : {})} : {}),
+        ...(config.stage === "production" ? {"ARCHIVE_APPLICATION_ID": "opengeo", "ARCHIVE_LOCATION_BUCKET": "archive-categori-se-files-111111111111", "ARCHIVE_LOCATION_OWNER": "111111111111", "ARCHIVE_LOCATION_KEY": "users/347824f8-10e1-7084-5885-5ad00327cb12/consumer-cache/opengeo/locations.json", "ARCHIVE_METADATA_OWNER_SUBS": "[]"} : {}),
+        ...(publicApiBaseUrl ? {OPEN_GEO_PUBLIC_API_BASE_URL: publicApiBaseUrl} : {}),
         OPEN_GEO_LOG_LEVEL: "INFO",
         OPEN_GEO_COGNITO_CLIENT_ID: foundation.userPoolClient.userPoolClientId,
         ...(additionalCognitoClientIds
           ? {OPEN_GEO_COGNITO_ADDITIONAL_CLIENT_IDS: additionalCognitoClientIds}
           : {}),
+        ...(props.mcpResourceUrl ? {OPEN_GEO_MCP_RESOURCE_URL: props.mcpResourceUrl} : {}),
+        ...(props.mcpAllowedOrigins
+          ? {OPEN_GEO_MCP_ALLOWED_ORIGINS: props.mcpAllowedOrigins} : {}),
         OPEN_GEO_COGNITO_REGION: foundation.cognitoRegion,
         OPEN_GEO_COGNITO_USER_POOL_ID: foundation.userPool.userPoolId,
         OPEN_GEO_COGNITO_PROVISIONING_ENABLED:
@@ -217,6 +242,9 @@ export class ServerlessApiStack extends Stack {
                 observablePreview.previewOrigin,
               ...(observablePreview.publicMapsPreviewOrigin
                 ? {OPEN_GEO_OBSERVABLE_PUBLIC_MAPS_PREVIEW_ORIGIN: observablePreview.publicMapsPreviewOrigin}
+                : {}),
+              ...(observablePreview.publicBirdsPreviewOrigin
+                ? {OPEN_GEO_OBSERVABLE_PUBLIC_BIRDS_PREVIEW_ORIGIN: observablePreview.publicBirdsPreviewOrigin}
                 : {}),
               OPEN_GEO_OBSERVABLE_PREVIEW_KEY_PAIR_ID:
                 observablePreview.publicKey.publicKeyId,
@@ -285,7 +313,25 @@ export class ServerlessApiStack extends Stack {
         OPEN_GEO_DATA_API_CLUSTER_ARN: foundation.database.clusterArn,
         OPEN_GEO_DATA_API_SECRET_ARN: runtimeDatabaseSecret.secretArn,
         OPEN_GEO_DB_NAME: "opengeo"
-      }
+      };
+
+    this.apiFunction = new lambda.DockerImageFunction(this, "ApiFunction", {
+      functionName: `opengeo-${config.stage}-api`,
+      description: "OpenGeo request-driven API; no provisioned compute or VPC attachment",
+      code: lambda.DockerImageCode.fromEcr(apiRepository, {
+        tagOrDigest: imageDigest
+      }),
+      architecture: lambda.Architecture.ARM_64,
+      // More request-time CPU reduces the measured production cold-start delay;
+      // provisioned concurrency remains disabled, so this adds no idle compute.
+      memorySize: config.stage === "production" ? 2048 : 1024,
+      ephemeralStorageSize: Size.mebibytes(512),
+      timeout: Duration.seconds(29),
+      role: apiExecutionRole,
+      reservedConcurrentExecutions:
+        config.stage === "production" ? 64 : config.stage === "staging" ? 16 : 4,
+      logGroup: apiLogGroup,
+      environment: runtimeEnvironment
     });
 
     if (!props.pmtilesOnly) this.apiFunction.addToRolePolicy(
@@ -375,6 +421,39 @@ export class ServerlessApiStack extends Stack {
         }
       })
     );
+    if (props.enableAssistant) {
+      const worker = new lambda.DockerImageFunction(this, "AssistantFunction", {
+        functionName: `opengeo-${config.stage}-assistant`,
+        description: "Bounded OpenGeo AI jobs; no provisioned compute",
+        code: lambda.DockerImageCode.fromEcr(apiRepository, {tagOrDigest: imageDigest}),
+        architecture: lambda.Architecture.ARM_64, memorySize: 1024,
+        timeout: Duration.seconds(120), reservedConcurrentExecutions: 2,
+        role: apiExecutionRole, logGroup: apiLogGroup,
+        environment: runtimeEnvironment
+      });
+      (worker.node.defaultChild as lambda.CfnFunction).overrideLogicalId("AssistantFunction");
+      const aiPolicy = new iam.ManagedPolicy(this, "AssistantPolicy", {
+        managedPolicyName: `opengeo-${config.stage}-assistant`, roles: [apiExecutionRole],
+        statements: [
+          new iam.PolicyStatement({actions: ["lambda:InvokeFunction"],
+            resources: [this.formatArn({service: "lambda", resource: "function",
+              resourceName: `opengeo-${config.stage}-assistant`, arnFormat: ArnFormat.COLON_RESOURCE_NAME})]}),
+          new iam.PolicyStatement({actions: ["secretsmanager:CreateSecret", "secretsmanager:TagResource",
+            "secretsmanager:DeleteSecret", "secretsmanager:GetSecretValue"], resources: [aiConnectionSecretArn]}),
+          new iam.PolicyStatement({actions: ["kms:Decrypt", "kms:GenerateDataKey"],
+            resources: [foundation.dataKey.keyArn], conditions: {
+              StringEquals: {"kms:ViaService": `secretsmanager.${this.region}.amazonaws.com`},
+              StringLike: {"kms:EncryptionContext:SecretARN": aiConnectionSecretArn}
+            }})
+        ]
+      });
+      (aiPolicy.node.defaultChild as iam.CfnManagedPolicy).overrideLogicalId("AssistantPolicy");
+      worker.node.addDependency(aiPolicy);
+      const delivery = new lambda.EventInvokeConfig(this, "AssistantEventDelivery", {
+        function: worker, retryAttempts: 0, maxEventAge: Duration.minutes(5)
+      });
+      (delivery.node.defaultChild as lambda.CfnEventInvokeConfig).overrideLogicalId("AssistantEventDelivery");
+    }
     runtimeDatabaseSecret.grantRead(this.apiFunction);
     this.apiFunction.addToRolePolicy(new iam.PolicyStatement({
       actions: ["secretsmanager:CreateSecret", "secretsmanager:TagResource", "secretsmanager:DeleteSecret"],

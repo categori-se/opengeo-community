@@ -301,7 +301,11 @@ def test_referenced_publication_plans_exact_approved_native_and_asset_tree_outpu
 ):
     args = referenced_fixture(native=native, expanded=expanded, archive=archive)
     plan = plan_publication(**args, private_origin=True)
-    outputs = [entry for entry in plan["files"] if entry["path"].startswith("analysis/noaa/")]
+    outputs = [
+        entry
+        for entry in plan["files"]
+        if entry["path"].startswith("analysis/noaa/") and entry["kind"] != "release-manifest"
+    ]
     if native:
         for entry in outputs:
             assert entry["source"]["localizedOutput"] == args["build_result"]["localizedOutput"]
@@ -1528,3 +1532,96 @@ def test_native_resume_rejects_unproven_immutable_entry_before_copy(change):
         assert not storage.written
 
     asyncio.run(run())
+
+
+def test_release_graph_binds_every_file_without_exporting_storage_or_inventing_offline():
+    from opengeo_api.publication_graph import canonical_bytes, manifest_bytes
+
+    args = fixture()
+    plan = plan_publication(**args)
+    entry = next(item for item in plan["files"] if item["kind"] == "release-manifest")
+    graph = entry["document"]
+    assert graph["namespace"] == plan["targetPrefix"]
+    assert {item["path"] for item in graph["files"]} == {
+        item["path"] for item in plan["files"] if item["kind"] != "release-manifest"
+    }
+    assert graph["networkDeclaration"] == "unreported" and graph["liveDependencies"] is None
+    assert b"private" not in canonical_bytes(graph) and b"objectKey" not in canonical_bytes(graph)
+    assert manifest_bytes(entry) == canonical_bytes(graph)
+    entry["document"]["namespace"] = "releases/another"
+    with pytest.raises(ValueError, match="identity"):
+        manifest_bytes(entry)
+
+
+def test_retention_keeps_approved_old_graphs_and_their_transitive_dependencies():
+    from opengeo_api.publication_graph import GRAPH_SCHEMA, retention_plan
+
+    graphs = [
+        {
+            "schemaVersion": GRAPH_SCHEMA,
+            "namespace": f"releases/{name}",
+            "retainedNamespaces": dependencies,
+        }
+        for name, dependencies in (("current", ["releases/shared"]), ("old", []), ("shared", []))
+    ]
+    plan = retention_plan(
+        graphs,
+        approved_namespaces=["releases/old"],
+        current_namespace="releases/current",
+        candidates=["releases/old", "releases/shared", "releases/staging"],
+    )
+    assert plan["eligible"] == ["releases/staging"]
+    assert plan["retain"] == ["releases/current", "releases/old", "releases/shared"]
+    with pytest.raises(ValueError, match="incomplete"):
+        retention_plan(
+            graphs[:2],
+            approved_namespaces=[],
+            current_namespace="releases/current",
+            candidates=["releases/shared"],
+        )
+
+
+def test_graph_preserves_exact_approved_release_source_bindings_and_distribution_terms():
+    from opengeo_api.publication_graph import release_graph
+
+    args = fixture()
+    plan = plan_publication(**args)
+    approved = {
+        "manifest": {
+            "artifacts": [
+                {
+                    "artifactId": "artifact",
+                    "releaseId": "release",
+                    "version": 3,
+                    "sourceResources": [
+                        {"datasetId": "dataset", "datasetVersionId": "edition", "sourceVersion": 2}
+                    ],
+                    "bucket": "private-source",
+                    "objectKey": "private-key",
+                }
+            ],
+            "referenceRights": [
+                {
+                    "resourceId": "resource",
+                    "license": "CC-BY-4.0",
+                    "attribution": "Original producer",
+                }
+            ],
+        }
+    }
+    graph = release_graph(
+        {
+            **plan,
+            "files": [entry for entry in plan["files"] if entry["kind"] != "release-manifest"],
+        },
+        request={},
+        result={},
+        revision={},
+        approval=approved,
+    )
+    pin = graph["selections"]["artifacts"][0]
+    assert (
+        pin["releaseId"] == "release" and pin["sourceResources"][0]["datasetVersionId"] == "edition"
+    )
+    assert "bucket" not in pin and "objectKey" not in pin
+    assert graph["rights"]["referenceRights"][0]["license"] == "CC-BY-4.0"

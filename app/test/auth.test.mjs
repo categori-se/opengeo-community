@@ -6,6 +6,7 @@ import {
   browserSessionState,
   clearBrowserSession,
   getAccessToken,
+  getSessionGeneration,
   readOAuthTransaction,
   selectOrganization,
   setAuthenticatedSession,
@@ -24,6 +25,27 @@ describe("browser authentication state", () => {
     assert.equal(getAccessToken(storage, NOW), "short.lived.token");
     assert.equal(browserSessionState(storage, NOW).status, "signed_in");
     assert.equal(storage.getItem(AUTH_STORAGE_KEYS.accessTokenExpiresAt), String(NOW + 60_000));
+  });
+
+  it("keeps generation across credential rotation and fences explicit logout", () => {
+    const storage = memoryStorage();
+    setAuthenticatedSession({accessToken: "first.access.token", expiresAt: NOW + 60_000}, storage, NOW);
+    const generation = getSessionGeneration(storage);
+    assert.ok(generation);
+    setAuthenticatedSession({accessToken: "new.access.token", expiresAt: NOW + 120_000}, storage, NOW);
+    assert.equal(getSessionGeneration(storage), generation);
+    clearBrowserSession(storage);
+    assert.notEqual(getSessionGeneration(storage), generation);
+  });
+
+  it("clears credentials even when storage refuses a new logout generation", () => {
+    const storage = memoryStorage();
+    setAuthenticatedSession({accessToken: "first.access.token", expiresAt: NOW + 60_000}, storage, NOW);
+    selectOrganization("account", storage);
+    storage.setItem = () => {throw new Error("quota exceeded");};
+    assert.throws(() => clearBrowserSession(storage), /quota/);
+    assert.equal(getAccessToken(storage, NOW), null);
+    assert.equal(storage.getItem(AUTH_STORAGE_KEYS.organization), null);
   });
 
   it("fails closed and clears organization scope when a token expires", () => {

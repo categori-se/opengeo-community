@@ -70,7 +70,7 @@ export async function writeMaplibreExportAssets(outputRoot, {packageRoot = insta
 // Reuse the delivered native viewer, including its controls, events and disposal.
 // Read its static body without evaluating Python or introducing another renderer.
 export async function nativeProjectViewRuntime() {
-  const source = await readFile(new URL('../../services/api/src/opengeo_api/project_module.py', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../../services/api/src/opengeo_api/project_module_v2.py', import.meta.url), 'utf8');
   const native = source.slice(source.indexOf('def native_project_module('));
   const bodies = [...native.matchAll(/\+ r"""([\s\S]*?)"""/g)];
   if (bodies.length !== 1 || !bodies[0][1].includes('function createView({')

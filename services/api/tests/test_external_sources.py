@@ -34,9 +34,11 @@ class FakeTransaction:
         *,
         one: list[tuple[Any, ...] | None] | None = None,
         all_rows: list[list[tuple[Any, ...]]] | None = None,
+        identities: list[tuple[Any, ...]] | None = None,
     ) -> None:
         self.one = deque(one or [])
         self.all_rows = deque(all_rows or [])
+        self.identities = identities or []
         self.calls: list[tuple[str, str, tuple[Any, ...]]] = []
 
     async def fetch_one(self, statement, parameters=()):
@@ -46,6 +48,8 @@ class FakeTransaction:
 
     async def fetch_all(self, statement, parameters=()):
         self.calls.append(("all", statement, tuple(parameters)))
+        if "AS visible" in statement and "AS already_linked" in statement:
+            return self.identities
         assert self.all_rows, f"unexpected fetch_all: {statement}"
         return self.all_rows.popleft()
 
@@ -71,6 +75,51 @@ class FakeExecutor:
 
 def context() -> TenantContext:
     return TenantContext(USER_ID, ORG_ID)
+
+
+@pytest.mark.parametrize("visible,shareable,linked", [(True, True, False), (True, False, True)])
+def test_registration_reuses_canonical_identity_without_rewriting_metadata(
+    visible, shareable, linked
+):
+    transaction = FakeTransaction(
+        one=[*project_access(), source_row()],
+        identities=[(DATASET_ID, "Existing human title", visible, shareable, linked)],
+    )
+    result = asyncio.run(
+        PostgresExternalSourceRepository(FakeExecutor([transaction])).create_source(
+            context(), PROJECT_ID, draft(), "same-source-retry"
+        )
+    )
+    assert result.dataset_id == DATASET_ID
+    statements = [call[1] for call in transaction.calls]
+    assert not any(
+        "INSERT INTO app.datasets" in sql or "INSERT INTO app.external_source_revisions" in sql
+        for sql in statements
+    )
+    assert any("pg_advisory_xact_lock" in sql for sql in statements)
+    assert any("INSERT INTO app.project_datasets" in sql for sql in statements) is (not linked)
+
+
+@pytest.mark.parametrize(
+    "candidates",
+    [
+        [(DATASET_ID, "Hidden", False, False, False)],
+        [(DATASET_ID, "Readable but not shareable", True, False, False)],
+        [
+            (DATASET_ID, "Duplicate A", True, True, True),
+            (UUID(int=99), "Duplicate B", True, True, True),
+        ],
+    ],
+)
+def test_registration_never_merges_ambiguous_records_or_grants_hidden_data(candidates):
+    transaction = FakeTransaction(one=project_access(), identities=candidates)
+    with pytest.raises(ExternalSourceConflict, match="unavailable_in_scope"):
+        asyncio.run(
+            PostgresExternalSourceRepository(FakeExecutor([transaction])).create_source(
+                context(), PROJECT_ID, draft(), "collision"
+            )
+        )
+    assert not any("INSERT" in call[1] for call in transaction.calls)
 
 
 def project_access(role: str | None = "editor") -> list[tuple[Any, ...]]:
@@ -700,3 +749,47 @@ def test_discovery_binding_rejects_mismatch_before_writes_and_links_valid_regist
         "0",
         USER_ID,
     )
+
+
+def test_historical_identity_never_silently_registers_the_current_edition():
+    transaction = FakeTransaction(
+        one=project_access(),
+        identities=[(DATASET_ID, "Known resource", True, True, True, False, None)],
+    )
+    with pytest.raises(ExternalSourceConflict, match="explicit_edition_selection"):
+        asyncio.run(
+            PostgresExternalSourceRepository(FakeExecutor([transaction])).create_source(
+                context(), PROJECT_ID, draft(), "old-identity"
+            )
+        )
+    assert not any("INSERT" in call[1] for call in transaction.calls)
+
+
+def test_semantic_registration_requires_a_reviewed_binding_and_matching_representation():
+    from dataclasses import replace
+    from unittest.mock import AsyncMock, patch
+
+    for matches, error in (
+        ([], "review_required"),
+        ([(DATASET_ID, "Known", True, True, True, True, None)], "representation_unverified"),
+    ):
+        transaction = FakeTransaction(one=project_access())
+        requested = replace(
+            draft(),
+            identity=(
+                "stac_asset",
+                "https://catalog.example.test/root",
+                {"collection": "c", "item": "i", "asset": "visual"},
+            ),
+        )
+        lookup = AsyncMock(side_effect=[[], matches])
+        with (
+            patch("opengeo_api.external_sources.source_candidates", lookup),
+            pytest.raises(ExternalSourceConflict, match=error),
+        ):
+            asyncio.run(
+                PostgresExternalSourceRepository(FakeExecutor([transaction])).create_source(
+                    context(), PROJECT_ID, requested, "qualified-identity"
+                )
+            )
+        assert not any("INSERT" in call[1] for call in transaction.calls)

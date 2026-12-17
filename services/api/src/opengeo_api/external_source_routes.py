@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal, cast
 from urllib.parse import SplitResult, urlsplit
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -33,8 +33,10 @@ from opengeo_api.external_sources import (
     ExternalSourceUpdate,
     PostgresExternalSourceRepository,
 )
+from opengeo_api.identity_contracts import IdentitySelector
 from opengeo_api.ingestion import DatasetClassification, Page
 from opengeo_api.logging import get_request_id
+from opengeo_api.source_identity import credential_query
 from opengeo_api.tenant_database import TenantContext
 
 logger = logging.getLogger(__name__)
@@ -429,6 +431,9 @@ class WfsSourceDefinition(RequestModel):
     type: Literal["wfs"]
     url: SourceUrl
     version: Literal["2.0.0"] = "2.0.0"
+    output_format: Literal["application/json", "application/gml+xml; version=3.2"] = (
+        "application/json"
+    )
     type_name: OgcName
     geometry_name: OgcName
     fields: list[OgcName] = Field(min_length=1, max_length=64)
@@ -465,6 +470,11 @@ class WfsSourceDefinition(RequestModel):
     def configuration(self) -> dict[str, Any]:
         return {
             "version": self.version,
+            **(
+                {"output_format": self.output_format}
+                if self.output_format != "application/json"
+                else {}
+            ),
             "type_name": self.type_name,
             "geometry_name": self.geometry_name,
             "fields": self.fields,
@@ -569,12 +579,14 @@ SourceDefinition = Annotated[
 
 
 class CreateExternalSourceRequest(RequestModel):
+    identity: IdentitySelector | None = None
     discovery_job_id: UUID | None = None
     name: Name
     description: Description | None = None
     classification: DatasetClassification = "internal"
     tags: list[Tag] = Field(default_factory=list, max_length=12)
     source: SourceDefinition
+
 
     @field_validator("tags", mode="after")
     @classmethod
@@ -583,6 +595,23 @@ class CreateExternalSourceRequest(RequestModel):
         if len(normalized) != len(values):
             raise ValueError("tags must be unique")
         return normalized
+
+
+class SourceResolutionRequest(RequestModel):
+    library_id: UUID
+    source: SourceDefinition | None = None
+    identity: IdentitySelector | None = None
+
+    @model_validator(mode="after")
+    def one_selector(self) -> "SourceResolutionRequest":
+        if (self.source is None) == (self.identity is None):
+            raise ValueError("Choose a source definition or qualified identity")
+        return self
+
+
+class SourceRegistrationRequest(CreateExternalSourceRequest):
+    library_id: UUID
+
 
 
 class UpdateExternalSourceRequest(RequestModel):
@@ -735,6 +764,38 @@ async def list_sources(
     return [source_response(record) for record in records]
 
 
+@router.post("/source-resolutions")
+async def resolve_sources(
+    payload: SourceResolutionRequest,
+    response: Response,
+    session: Annotated[AuthSession, Depends(current_session)],
+    repository: Annotated[ExternalSourceRepository, Depends(repository_from_request)],
+) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    if not isinstance(repository, PostgresExternalSourceRepository):
+        raise HTTPException(status_code=503, detail="source_resolution_unavailable")
+    if payload.identity is not None:
+        protocol, endpoint, selectors = payload.identity.spec()
+    else:
+        assert payload.source is not None
+        protocol, endpoint, selectors = (payload.source.type, payload.source.url,
+                                         payload.source.configuration())
+    return await execute_source(repository.resolve_sources(
+        tenant_context(session), payload.library_id, protocol, endpoint, selectors,
+    ))
+
+
+@router.post("/source-registrations", response_model=ExternalSourceResponse)
+async def register_source(
+    payload: SourceRegistrationRequest,
+    response: Response,
+    session: Annotated[AuthSession, Depends(current_session)],
+    repository: Annotated[ExternalSourceRepository, Depends(repository_from_request)],
+) -> ExternalSourceResponse:
+    response.headers["Cache-Control"] = "no-store"
+    return await create_source(payload.library_id, payload, session, repository)
+
+
 @router.post(
     "/projects/{project_id}/sources",
     response_model=ExternalSourceResponse,
@@ -760,6 +821,7 @@ async def create_source(
                 configuration=definition.configuration(),
                 tags=tuple(payload.tags),
                 discovery_job_id=payload.discovery_job_id,
+                identity=payload.identity.spec() if payload.identity else None,
             ),
             get_request_id(),
         )
@@ -851,6 +913,8 @@ def _validate_public_https_url(value: str, *, allow_query: bool) -> SplitResult:
         raise ValueError("source URL must not contain a fragment")
     if not allow_query and parsed.query:
         raise ValueError("source URL must not contain query parameters")
+    if credential_query(parsed.query):
+        raise ValueError("source URL must not contain query credentials")
     if port not in {None, 443}:
         raise ValueError("source URL may only use the default HTTPS port")
     host = parsed.hostname.lower().rstrip(".")

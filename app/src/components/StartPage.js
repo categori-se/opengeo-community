@@ -26,7 +26,7 @@ const ICONS = Object.freeze({
   chevron: "M9 6l6 6-6 6"
 });
 
-export function StartPage({catalog, library = null, adapter = null, mapFontAttachments = null, auth = null, retainNavigation = true, loadRecentProjects = true}) {
+export function StartPage({catalog, library = null, adapter = null, mapFontAttachments = null, auth = null, retainNavigation = true, loadRecentProjects = true, defaultOfferings = []}) {
   const shell = document.createElement("section");
   shell.className = "opengeo-start";
   shell.dispose = () => shell.querySelector(".start-workbench-frame")?.dispose?.();
@@ -53,7 +53,7 @@ export function StartPage({catalog, library = null, adapter = null, mapFontAttac
       const config = await loadBrowserAuthConfig().catch(() => null);
       return PlatformDirectory({adapter, auth: auth ?? createCognitoBrowserAuth(), navigationManagedExternally: true,
         deployment: config?.deployment, federation: config?.federation,
-        view: target.searchParams.get("view")});
+        view: target.searchParams.get("view"), defaultOfferings});
     }
   });
   return shell;
@@ -65,14 +65,19 @@ export function StartPage({catalog, library = null, adapter = null, mapFontAttac
       signedIn: Boolean(state?.session) || browserSessionState().status === "signed_in",
       auth: auth ?? createCognitoBrowserAuth()
     } : null;
-    shell.replaceChildren(startWorkbench(projects, defaultRoute, library, adapterKind, state, mapFontAttachments, account, adapter));
+    shell.replaceChildren(startWorkbench(projects, defaultRoute, library, adapterKind, state, mapFontAttachments, account, adapter, defaultOfferings));
     wireRecentSearch(shell);
   }
 }
 
-function startWorkbench(projects, defaultRoute, library, adapterKind, state, mapFontAttachments, account, adapter) {
+function startWorkbench(projects, defaultRoute, library, adapterKind, state, mapFontAttachments, account, adapter, defaultOfferings) {
   const startup = browserStartupPreference();
-  const showWelcome = startup.shouldShow() && !new URLSearchParams(globalThis.location?.search ?? "").has("localProject");
+  const params = new URLSearchParams(globalThis.location?.search ?? "");
+  const selectedOffering = defaultOfferings.find(entry => entry.id === params.get("offering") && entry.layer);
+  const layers = selectedOffering ? [structuredClone(selectedOffering.layer)] : [];
+  const sample = selectedOffering?.publicSourceExample?.preview.geojson;
+  const offeringData = sample ? new Map([[layers[0].layerId, structuredClone(sample)]]) : new Map();
+  const showWelcome = startup.shouldShow() && !params.has("localProject") && !selectedOffering;
   const frame = document.createElement("section");
   frame.className = "start-workbench-frame";
   const workspace = {
@@ -85,7 +90,8 @@ function startWorkbench(projects, defaultRoute, library, adapterKind, state, map
     mapViews: [{id: "start", title: "World", center: [0, 20], zoom: 2, pitch: 0, bearing: 0}],
     basemaps: [{basemapId: "openfreemap-positron", visible: true, opacity: 1}],
     bookmarks: [],
-    layers: []
+    layers,
+    ...(selectedOffering?.view ? {mapViews: [{...structuredClone(selectedOffering.view), id: "catalog-preview", title: selectedOffering.title}]} : {})
   };
   const workbench = WorkbenchView({
     account,
@@ -102,14 +108,15 @@ function startWorkbench(projects, defaultRoute, library, adapterKind, state, map
     role: "local",
     project,
     workspaces: [workspace],
-    layers: [],
+    layers,
+    browserCatalog: account?.signedIn ? [] : defaultOfferings.filter(entry => entry.layer),
     datasets: [],
     allDatasets: [],
     objects: [],
     allObjects: [],
     layouts: [],
     jobs: [],
-    geojsonByLayerId: new Map(),
+    geojsonByLayerId: offeringData,
     persistenceMode: "local",
     startBlank: true,
     publicDemo: true,
@@ -118,6 +125,8 @@ function startWorkbench(projects, defaultRoute, library, adapterKind, state, map
   let releaseWelcome = null;
   let welcomeTrigger = null;
   let disposed = false;
+  frame.suspend = () => workbench.suspend?.();
+  frame.resume = () => workbench.resume?.();
   frame.dispose = () => {
     disposed = true;
     releaseWelcome?.({restoreFocus: false});

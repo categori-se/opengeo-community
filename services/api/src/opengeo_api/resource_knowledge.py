@@ -9,9 +9,13 @@ import math
 import re
 from copy import deepcopy
 from datetime import datetime
+from hashlib import sha256
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
+
+from opengeo_api.evidence_knowledge import knowledge_evidence
+from opengeo_api.ontology import validate_typed_assertion
 
 CUSTODY = {"referenced", "hosted", "cached", "mirrored", "derived", "locally_created"}
 PROVENANCE = {
@@ -178,7 +182,13 @@ def validate_knowledge(document: Any) -> dict[str, Any]:
         if ("content" in value) == ("retainedResponse" in value):
             raise ValueError("Source documents require exactly one content representation")
         if "content" in value:
-            _text(value["content"], MAX_KNOWLEDGE_BYTES)  # Preserve exact text and whitespace.
+            # Preserve exact text; a discovery digest must still identify those bytes.
+            _text(value["content"], MAX_KNOWLEDGE_BYTES)
+            digest = re.fullmatch(
+                r"urn:opengeo:discovery:[a-f0-9-]{36}:sha256:([a-f0-9]{64})", identifier
+            )
+            if digest and sha256(value["content"].encode()).hexdigest() != digest[1]:
+                raise ValueError("Inline discovery evidence checksum does not match its identity")
         else:
             _retained_response(value["retainedResponse"], identifier)
         _text(value["mediaType"], 200)
@@ -221,6 +231,7 @@ def validate_knowledge(document: Any) -> dict[str, Any]:
                 _timestamp(value["timestamp"])
             for field in {"method", "agent"} & value.keys():
                 _text(value[field], 1000)
+            validate_typed_assertion(value, level)
     for context in _array(doc["context"]):
         value = _object(
             context,
@@ -233,6 +244,7 @@ def validate_knowledge(document: Any) -> dict[str, Any]:
             _uri(evidence)
         if "confidence" in value:
             _confidence(value["confidence"])
+    knowledge_evidence(doc)
     return deepcopy(doc)
 
 

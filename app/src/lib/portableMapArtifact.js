@@ -2,6 +2,7 @@ import {validateLayerStyleReference} from "./layerStyleReference.js";
 import {compileStaticMapDocument} from "./staticMapExport.js";
 import {canonicalJson as legacyCanonicalJson} from "./legacyCanonicalJson.js";
 import {canonicalJson} from "./artifactCanonicalJson.js";
+import {exportViewRuntimeSource} from './exportMapView.js';
 
 const encoder = new TextEncoder();
 async function digest(text) {
@@ -9,14 +10,19 @@ async function digest(text) {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+export async function portableMapRuntimeBinding(options, presentation) {
+  const runtime = {javascriptSha256: await digest(options.runtimeJs), cssSha256: await digest(options.runtimeCss),
+    licenseTextSha256: await digest(options.runtimeLicense)};
+  if (presentation) Object.assign(runtime, {nativeViewerSha256: await digest(options.nativeRuntime),
+    layoutViewerSha256: await digest(exportViewRuntimeSource()), presentationSha256: await digest(canonicalJson(presentation))});
+  return runtime;
+}
+
 /** Compile once, recording the exact packaged view rather than claiming a saved Project revision. */
 export async function compilePortableMapArtifact(options) {
   const snapshot = structuredClone(options);
-  const {html, payload} = compileStaticMapDocument(snapshot);
-  const [outputHash, jsHash, cssHash, licenseHash] = await Promise.all([
-    digest(html), digest(snapshot.runtimeJs), digest(snapshot.runtimeCss), digest(snapshot.runtimeLicense)
-  ]);
-  const runtime = {javascriptSha256: jsHash, cssSha256: cssHash, licenseTextSha256: licenseHash};
+  const {html, payload, presentation} = compileStaticMapDocument(snapshot);
+  const [outputHash, runtime] = await Promise.all([digest(html), portableMapRuntimeBinding(snapshot, presentation)]);
   const dependencies = await Promise.all(Object.entries(payload.style.sources).map(async ([id, source]) => ({
     id,
     mode: source.type === "geojson" ? "embedded" : "live",
@@ -42,6 +48,18 @@ export async function compilePortableMapArtifact(options) {
     representation: "portable-map-html",
     canonicalization: "opengeo-codepoint-decimal-v1",
     project: null,
+    ...(presentation ? {presentation} : {}),
+    layerSelections: snapshot.selectedIds.map(id => {
+      const item = snapshot.candidates.find(candidate => candidate.id === id);
+      if (!item) throw Error("A selected logical Layer is missing.");
+      const metadata = item.recordedMetadata ?? {};
+      const binding = snapshot.savedProjectOrigin?.definition?.extensions?.opengeoLayerBindings?.[id];
+      return {layerId: id, datasetId: metadata.datasetId ?? null,
+        datasetVersionId: metadata.datasetVersionId ?? null, sourceRevision: metadata.sourceVersion ?? null,
+        reusableLayer: binding && metadata.datasetId && binding.datasetId === metadata.datasetId ? binding : null,
+        styleReference: item.styleReference ?? null,
+        representationMode: item.source?.type === "geojson" ? "embedded_snapshot" : "live_unpinned"};
+    }),
     ...(origin ? {provenance: {originatingProject: {id: origin.id, version: origin.version,
       definitionChecksumSha256: await digest(canonicalJson(origin.definition))},
       relationship: "browser-snapshot-from-saved-project", authoritativeBuild: false}} : {}),
@@ -60,7 +78,7 @@ export async function compilePortableMapArtifact(options) {
   };
   const result = {...manifest, manifestChecksumSha256: await digest(canonicalJson(manifest))};
   if (encoder.encode(JSON.stringify(result)).byteLength > 49_152) throw Error("The Artifact manifest exceeds 48 KiB.");
-  return {html, manifest: result, payload};
+  return {html, manifest: result, payload, ...(presentation ? {presentation} : {})};
 }
 
 /** A sidecar is provenance, never authorization. Validate its byte binding before draft insertion. */

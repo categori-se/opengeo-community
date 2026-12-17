@@ -1,4 +1,4 @@
-import {managedPreviewLayer, registeredPreviewLayer} from "./catalogProjectSave.js";
+import {registeredPreviewLayer} from "./catalogProjectSave.js";
 import {readSourceMetadata, sourceLinks} from "../components/SourceDetails.js";
 import {readProviderJson} from "./providerJson.js";
 import {loadLiveFeaturePage} from "./liveFeatureSource.js";
@@ -6,22 +6,17 @@ import {captureExternalDatabaseScope} from "./externalDatabaseCatalog.js";
 import {postgisBounds} from "./postgisLayers.js";
 import {loadArchivedGeojson} from "./archivedGeojson.js";
 import {loadManagedVectorData} from "./managedVectorRead.js";
+import {applyReusableLayer} from "./reusableLayers.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VECTOR_GEOMETRIES = new Set(["Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon"]);
 const vectorFamily = value => String(value ?? "").replace(/^3D /, "").replace(/ ?Z$/, "");
 
 export function canPreviewCatalogManagedVector(dataset, adapter) {
-  const original = dataset.status === "active" && dataset.currentVersionState === "active"
-    && VECTOR_GEOMETRIES.has(vectorFamily(dataset.geometryType));
-  // Preserving an original does not validate its geometry. A deliberate Open map
-  // may inspect an admitted display; this case can never read the raw original.
-  const preserved = ["draft", "active"].includes(dataset.status) && dataset.currentVersionState === "preserved"
-    && dataset.geometryType == null && typeof adapter?.listManagedDisplays === "function"
-    && typeof adapter?.readManagedDisplay === "function";
-  return (original || preserved) && dataset.capabilities?.read === true && dataset.sourceType === "upload"
-    && dataset.format === "geojson"
+  return dataset.status === "active" && dataset.capabilities?.read === true && dataset.sourceType === "upload"
+    && dataset.format === "geojson" && dataset.currentVersionState === "active"
     && UUID.test(dataset.id) && UUID.test(dataset.projectId) && UUID.test(dataset.currentVersionId)
+    && VECTOR_GEOMETRIES.has(vectorFamily(dataset.geometryType))
     && ["getDataset", "listDatasetVersions", "requestDatasetDownload", "tokenProvider", "organizationProvider", "assertCollectionContext"]
       .every(method => typeof adapter?.[method] === "function");
 }
@@ -97,7 +92,7 @@ export function createCatalogPreviewLoader({adapter, fetchImplementation = globa
           bounded(30_000, signal => loadArchivedGeojson({url: source.sourceUrl, configuration: source.configuration,
             fetchImpl: fetchImplementation, signal})));
         return {kind: "features", geojson, metadata: {}, endpoint: source.sourceUrl, complete: true,
-          referencedArchive: source, attribution: source.configuration.attribution, layer: registeredPreviewLayer(source, record.title),
+          referencedArchive: source, attribution: source.configuration.attribution,
           geometryNote: `${source.configuration.geometryType} · GeoJSON archive · Source revision ${source.versionNumber}.`};
       }
       if (source.sourceType === "cog") return {kind: "cog", endpoint: source.sourceUrl, metadata: {},
@@ -122,7 +117,7 @@ export function createCatalogPreviewLoader({adapter, fetchImplementation = globa
       && layer.datasetId === record.datasetId);
     if (!layer) throw new Error("This layer is no longer in the saved map. Reload the catalog.");
     if (layer.sourceType === "governed-dataset") {
-      return managedPreview(record, layer.datasetVersionId, layer.geometryType, layer.attribution, requestSignal, layer);
+      return managedPreview(record, layer.datasetVersionId, layer.geometryType, layer.attribution, requestSignal);
     }
     if (layer.sourceType === "xyz-raster") return {kind: "xyz", endpoint: layer.sourceUrl, metadata: {},
       attribution: layer.sourceConfiguration.attribution, layer: structuredClone(layer)};
@@ -142,7 +137,7 @@ export function createCatalogPreviewLoader({adapter, fetchImplementation = globa
     const result = await loadRecord(record, signal);
     lifetime.signal.throwIfAborted();
     signal?.throwIfAborted();
-    return result;
+    return record.reusableLayer && result.layer ? {...result,layer:applyReusableLayer(result.layer,record.reusableLayer)} : result;
   };
   load.dispose = () => {
     lifetime.abort();
@@ -151,11 +146,9 @@ export function createCatalogPreviewLoader({adapter, fetchImplementation = globa
   };
   return load;
 
-  async function managedPreview(record, versionId, geometryType, attribution, requestSignal, savedLayer = null) {
-    const displayCandidate = record.resourcePreview && !record.mapId
-      && typeof adapter.listManagedDisplays === "function" && typeof adapter.readManagedDisplay === "function";
+  async function managedPreview(record, versionId, geometryType, attribution, requestSignal) {
     if (!UUID.test(record.projectId) || !UUID.test(record.datasetId) || !UUID.test(versionId)
-      || !displayCandidate && !VECTOR_GEOMETRIES.has(vectorFamily(geometryType))) {
+      || !VECTOR_GEOMETRIES.has(vectorFamily(geometryType))) {
       throw Error("The selected Layer needs an exact vector dataset version. Reload its Catalog record.");
     }
     managedScope ??= await captureExternalDatabaseScope(adapter);
@@ -167,60 +160,25 @@ export function createCatalogPreviewLoader({adapter, fetchImplementation = globa
     await assertScope();
     const dataset = await adapter.getDataset(record.projectId, record.datasetId);
     await assertScope();
-    if (dataset.id !== record.datasetId || dataset.projectId !== record.projectId
+    if (dataset.id !== record.datasetId || dataset.projectId !== record.projectId || dataset.status !== "active"
       || dataset.capabilities?.read !== true || dataset.sourceType !== "upload" || dataset.format !== "geojson"
-      || (displayCandidate ? !canPreviewCatalogManagedVector(dataset, adapter) || dataset.currentVersionId !== versionId
-        : dataset.status !== "active" || vectorFamily(dataset.geometryType) !== vectorFamily(geometryType)
-          || !record.mapId && (dataset.currentVersionId !== versionId || dataset.currentVersionState !== "active"))) {
+      || vectorFamily(dataset.geometryType) !== vectorFamily(geometryType)
+      || !record.mapId && !record.reusableLayer && (dataset.currentVersionId !== versionId || dataset.currentVersionState !== "active")) {
       throw Error("The selected Layer changed or is unavailable. Reload its Catalog record.");
     }
-    const originalReadable = dataset.status === "active" && dataset.currentVersionState === "active"
-      && VECTOR_GEOMETRIES.has(vectorFamily(geometryType)) && vectorFamily(dataset.geometryType) === vectorFamily(geometryType);
-    if (displayCandidate) {
-      const displays = await bounded(20_000, signal => adapter.listManagedDisplays(
-        record.projectId, record.datasetId, versionId, {signal}), requestSignal);
-      await assertScope();
-      if (displays.dataset_id !== record.datasetId || displays.dataset_version_id !== versionId
-        || !Array.isArray(displays.archives) || displays.archives.length > 20
-        || displays.archives.some(display => !UUID.test(display.id) || display.format !== "pmtiles")) {
-        throw Error("The reviewed tiled display no longer matches this Catalog Layer.");
-      }
-      if (displays.archives.length) {
-        const versions = await adapter.listDatasetVersions(record.projectId, record.datasetId);
-        await assertScope();
-        const version = versions.find(item => item.id === versionId && item.state === dataset.currentVersionState);
-        if (!version) throw Error("The selected dataset version is unavailable.");
-        const layer = originalReadable ? managedPreviewLayer(dataset, version, record.title)
-          : {layerId: `dataset_${dataset.id}_version_${version.id}`, datasetId: dataset.id,
-            datasetVersionId: version.id, sourceVersion: version.versionNumber, sourceType: "governed-dataset",
-            title: record.title || dataset.name, visible: true, opacity: 1, order: 0, style: {}, labels: {enabled: false, field: null}};
-        return {kind: "managed-tiles", layer, originalReadable,
-          managedArchive: {datasetId: record.datasetId, datasetVersionId: versionId},
-          projectId: record.projectId, datasetVersionId: versionId,
-          attribution: attribution || "Attribution is recorded separately for each reviewed display."};
-      }
-    }
-    if (displayCandidate && !originalReadable) throw Error("No reviewed tiled display is available for this preserved original. No raw-data fallback was used.");
-    let exactVersion = null;
     const result = await bounded(90_000, signal => loadManagedVectorData({
       adapter: {
-        listDatasetVersions: async (...args) => {
-          const versions = await adapter.listDatasetVersions(...args);
-          const selected = versions.find(version => version.id === versionId);
-          if (selected) exactVersion = structuredClone(selected);
-          return versions;
-        },
+        listDatasetVersions: (...args) => adapter.listDatasetVersions(...args),
         requestDatasetDownload: (...args) => adapter.requestDatasetDownload(...args),
         getDatasetSpatialPreview: async () => {throw Error("The exact original GeoJSON is unavailable for this Layer map.");}
       }, projectId: record.projectId, datasetId: record.datasetId, versionId, geometryType,
       assertScope, authorize: assertScope, fetchImpl: fetchImplementation, signal
     }), requestSignal);
     await assertScope();
-    if (result.datasetVersionId !== versionId || result.schemaVersion !== "opengeo.managed-vector-data.1" || !exactVersion) {
+    if (result.datasetVersionId !== versionId || result.schemaVersion !== "opengeo.managed-vector-data.1") {
       throw Error("The selected Layer's exact original could not be verified.");
     }
     return {kind: "features", geojson: result.geojson, metadata: {}, complete: true,
-      layer: savedLayer ? structuredClone(savedLayer) : managedPreviewLayer(dataset, exactVersion, record.title),
       managedArchive: {datasetId: record.datasetId, datasetVersionId: versionId},
       attribution: attribution || "Source credit not recorded",
       geometryNote: "Complete original GeoJSON verified for the selected dataset version. Original attributes and geometry are retained."};

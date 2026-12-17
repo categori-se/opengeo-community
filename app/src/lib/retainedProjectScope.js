@@ -16,18 +16,39 @@ export function retainedPublicationScope(state) {
 
 // This identity stays inside the mounted editor. Fresh resource reads below
 // still establish authority; the identity only prevents revealing another login's draft.
-export async function retainedPublicationIdentity(adapter) {
+export async function retainedPublicationIdentity(adapter, {session = null} = {}) {
   if (typeof adapter.tokenProvider !== 'function' || typeof adapter.organizationProvider !== 'function') return null;
   return {adapter, baseUrl: adapter.baseUrl, tokenProvider: adapter.tokenProvider,
     organizationProvider: adapter.organizationProvider, token: await adapter.tokenProvider(),
-    organization: await adapter.organizationProvider()};
+    organization: await adapter.organizationProvider(),
+    userId: session?.userId ?? null,
+    generationProvider: adapter.sessionGenerationProvider,
+    generation: adapter.sessionGenerationProvider?.()};
 }
 
 export async function retainedEditorIdentityStatus(adapter, identity) {
   if (!identity || identity.adapter !== adapter || identity.baseUrl !== adapter.baseUrl
     || identity.tokenProvider !== adapter.tokenProvider || identity.organizationProvider !== adapter.organizationProvider) return 'forbidden';
   const token = await adapter.tokenProvider(), organization = await adapter.organizationProvider();
-  return !token ? 'unauthenticated' : token === identity.token && organization === identity.organization ? null : 'forbidden';
+  if (!token) return 'unauthenticated';
+  if (organization !== identity.organization
+    || adapter.sessionGenerationProvider !== identity.generationProvider
+    || adapter.sessionGenerationProvider?.() !== identity.generation) return 'forbidden';
+  if (token === identity.token) return null;
+  // Never trust a decoded JWT subject. A changed credential must be verified by
+  // the existing server before it can reveal this mounted editor's private draft.
+  if (!identity.userId || !identity.generationProvider) return 'forbidden';
+  let session;
+  try {session = await adapter.getSession();}
+  catch (error) {return error?.status === 401 ? 'unauthenticated' : error?.status === 403 ? 'forbidden' : 'error';}
+  if (await adapter.tokenProvider() !== token || await adapter.organizationProvider() !== organization
+    || adapter.tokenProvider !== identity.tokenProvider || adapter.organizationProvider !== identity.organizationProvider
+    || adapter.baseUrl !== identity.baseUrl
+    || adapter.sessionGenerationProvider !== identity.generationProvider
+    || adapter.sessionGenerationProvider?.() !== identity.generation
+    || session.userId !== identity.userId) return 'forbidden';
+  identity.token = token;
+  return null;
 }
 
 export async function revalidateRetainedPublication(adapter, expected, identity, {signal} = {}) {

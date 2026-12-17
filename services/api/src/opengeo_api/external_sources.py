@@ -15,6 +15,7 @@ from opengeo_api.authorization import (
     is_allowed,
 )
 from opengeo_api.ingestion import DatasetClassification, DatasetStatus, Page, ProjectRole
+from opengeo_api.source_identity import source_candidates
 from opengeo_api.tenant_database import (
     TenantContext,
     TenantDatabaseConflict,
@@ -111,6 +112,7 @@ class ExternalSourceDraft:
     configuration: dict[str, Any]
     tags: tuple[str, ...]
     discovery_job_id: UUID | None = None
+    identity: tuple[str, str, dict[str, Any]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -415,6 +417,47 @@ class PostgresExternalSourceRepository:
                 )
                 if discovery is None:
                     raise ExternalSourceConflict("source_discovery_binding_invalid")
+            candidates = await source_candidates(
+                transaction,
+                context,
+                project_id,
+                draft.source_type,
+                draft.source_url,
+                draft.configuration,
+                lock=True,
+            )
+            if draft.identity is not None:
+                qualified = await source_candidates(
+                    transaction, context, project_id, *draft.identity, lock=True
+                )
+                if not qualified:
+                    raise ExternalSourceConflict("source_identity_review_required")
+                # A qualified label cannot silently bind an unrelated endpoint.
+                wire_ids = {row[0] for row in candidates if row[2] and (len(row) < 6 or row[5])}
+                if any(row[0] not in wire_ids for row in qualified):
+                    raise ExternalSourceConflict("source_identity_representation_unverified")
+                candidates = qualified
+            if candidates:
+                # A candidate is not permission to expose or link private data.
+                if len(candidates) != 1 or not candidates[0][2]:
+                    raise ExternalSourceConflict("source_registration_unavailable_in_scope")
+                if len(candidates[0]) > 5 and not candidates[0][5]:
+                    raise ExternalSourceConflict(
+                        "source_identity_requires_explicit_edition_selection"
+                    )
+                existing_id, _, _, can_share, linked = candidates[0][:5]
+                if not linked:
+                    if not can_share:
+                        raise ExternalSourceConflict("source_registration_unavailable_in_scope")
+                    await transaction.execute(
+                        """INSERT INTO app.project_datasets
+                        (organization_id,project_id,dataset_id,linked_by) VALUES(%s,%s,%s,%s)
+                        ON CONFLICT DO NOTHING""",
+                        (context.organization_id, project_id, existing_id, context.user_id),
+                    )
+                return await self._load_source(
+                    transaction, context, project_id, existing_id, roles=roles
+                )
             await transaction.execute(
                 """
                 INSERT INTO app.datasets
@@ -500,6 +543,45 @@ class PostgresExternalSourceRepository:
             return await self._load_source(
                 transaction, context, project_id, dataset_id, roles=roles
             )
+
+        return await self._run(context, operation)
+
+    async def resolve_sources(
+        self,
+        context: TenantContext,
+        project_id: UUID,
+        source_type: str,
+        source_url: str,
+        configuration: dict[str, Any],
+    ) -> dict[str, Any]:
+        async def operation(transaction: TenantTransaction) -> dict[str, Any]:
+            roles = await self._project_roles(transaction, context, project_id)
+            self._require(Action.DATASET_SOURCE_CREATE, roles)
+            rows = await source_candidates(
+                transaction, context, project_id, source_type, source_url, configuration
+            )
+            # Scope completeness says nothing about holdings outside this authority.
+            visible = [row for row in rows if row[2]]
+            return {
+                "schemaVersion": "opengeo.source-resolution.1.0.0",
+                "scope": {"accountId": str(context.organization_id), "libraryId": str(project_id)},
+                "searchComplete": len(rows) < 101,
+                "scopeNote": (
+                    "Authorized matching records only; no claim about inaccessible holdings."
+                ),
+                "matches": [
+                    {
+                        "datasetId": str(row[0]),
+                        "title": row[1],
+                        "canLink": bool((row[3] or row[4]) and (len(row) < 6 or row[5])),
+                        "identityState": "current"
+                        if len(row) < 6 or row[5]
+                        else "historical_or_metadata",
+                        "datasetVersionId": str(row[6]) if len(row) > 6 and row[6] else None,
+                    }
+                    for row in visible
+                ],
+            }
 
         return await self._run(context, operation)
 

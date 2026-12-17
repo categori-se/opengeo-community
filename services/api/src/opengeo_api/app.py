@@ -14,6 +14,10 @@ from opengeo_api.analysis_routes import router as analysis_router
 from opengeo_api.archive_upload_routes import router as archive_upload_router
 from opengeo_api.artifact_release_routes import router as artifact_release_router
 from opengeo_api.artifact_share_routes import router as artifact_share_router
+from opengeo_api.assistant_repository import AssistantRepository
+from opengeo_api.assistant_routes import router as assistant_router
+from opengeo_api.assistant_runtime import AssistantDispatcher
+from opengeo_api.assistant_service import AssistantService
 from opengeo_api.auth_routes import router as auth_router
 from opengeo_api.auth_tokens import (
     CognitoTokenVerifier,
@@ -22,6 +26,8 @@ from opengeo_api.auth_tokens import (
 )
 from opengeo_api.authored_knowledge import PostgresAuthoredKnowledgeRepository
 from opengeo_api.authored_knowledge_routes import router as authored_knowledge_router
+from opengeo_api.canonical_resource_routes import router as canonical_resource_router
+from opengeo_api.canonical_resources import CanonicalResourceRepository
 from opengeo_api.catalog import CatalogRepository, PostgresCatalogRepository
 from opengeo_api.catalog_routes import router as catalog_router
 from opengeo_api.ckan_routes import router as ckan_router
@@ -185,6 +191,8 @@ from opengeo_api.public_catalog import (
     PublicCatalogRepository,
 )
 from opengeo_api.public_catalog_routes import router as public_catalog_router
+from opengeo_api.public_service_cors import PublicServiceCorsMiddleware
+from opengeo_api.public_spatial_management_routes import router as public_spatial_management_router
 from opengeo_api.rds_data import RdsDataApiClient
 from opengeo_api.readiness import DatabaseReadinessProbe, RdsDataApiReadinessProbe, ReadinessProbe
 from opengeo_api.record_routes import router as record_router
@@ -213,6 +221,9 @@ from opengeo_api.source_discoveries import (
     SourceDiscoveryRepository,
 )
 from opengeo_api.source_discovery_routes import router as source_discovery_router
+from opengeo_api.source_intake_repository import SourceIntakeRepository
+from opengeo_api.source_intake_routes import router as source_intake_router
+from opengeo_api.source_intake_service import SourceIntakeService
 from opengeo_api.spatial_catalog_admin import (
     PostgresSpatialCatalogRepository,
     SpatialCatalogRepository,
@@ -408,6 +419,9 @@ def create_app(
     app.state.external_source_repository = (
         external_source_repository or PostgresExternalSourceRepository(tenant_executor)
     )
+    app.state.canonical_resource_repository = CanonicalResourceRepository(
+        tenant_executor, PostgresIngestionRepository(tenant_executor, storage)
+    )
     app.state.project_import_repository = (
         project_import_repository or PostgresProjectImportRepository(tenant_executor)
     )
@@ -563,6 +577,21 @@ def create_app(
         if runtime_settings.upload_configured
         else UnavailableConnectionSecretStore()
     )
+    app.state.assistant_service = AssistantService(
+        AssistantRepository(tenant_executor),
+        secrets=connection_secret_store,
+        workspace=app.state.workspace_repository,
+        ingestion=app.state.ingestion_repository,
+        external_sources=app.state.external_source_repository,
+        dispatcher=AssistantDispatcher(runtime_settings),
+    )
+    app.state.source_intake_service = SourceIntakeService(
+        SourceIntakeRepository(tenant_executor), settings=runtime_settings,
+        ingestion=app.state.ingestion_repository,
+        dispatcher=AssistantDispatcher(runtime_settings, source_intake=True),
+        discovery_dispatcher=app.state.external_source_discovery_dispatcher,
+        capture_dispatcher=app.state.external_source_snapshot_dispatcher,
+    )
     app.state.connection_repository = connection_repository or (
         PostgresExternalConnectionRepository(tenant_executor, connection_secret_store)
     )
@@ -608,6 +637,10 @@ def create_app(
     )
 
     configure_http_boundary(app)
+    if runtime_settings.public_service_cors_origins:
+        app.add_middleware(
+            PublicServiceCorsMiddleware, origins=runtime_settings.public_service_cors_origins
+        )
     app.include_router(health_router)
     app.include_router(auth_router)
     app.include_router(account_request_router)
@@ -626,6 +659,7 @@ def create_app(
     app.include_router(user_basemap_connection_router)
     app.include_router(ingestion_router)
     app.include_router(external_source_router)
+    app.include_router(canonical_resource_router)
     app.include_router(data_preservation_router)
     app.include_router(source_discovery_router)
     app.include_router(geonode_federation_router)
@@ -651,6 +685,9 @@ def create_app(
     app.include_router(managed_display_router)
     app.include_router(ogc_feature_router)
     app.include_router(spatial_service_router)
+    app.include_router(public_spatial_management_router)
+    app.include_router(assistant_router)
+    app.include_router(source_intake_router)
     app.include_router(spatial_catalog_router)
     app.include_router(coverage_router)
     app.include_router(tile_cache_router)

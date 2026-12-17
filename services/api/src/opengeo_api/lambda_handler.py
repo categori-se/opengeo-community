@@ -243,13 +243,18 @@ class ApiGatewayV2Adapter:
 
 
 @lru_cache(maxsize=1)
+def _application() -> Any:
+    from opengeo_api.app import create_app
+
+    return create_app()
+
+
+@lru_cache(maxsize=1)
 def _default_adapter() -> ApiGatewayV2Adapter:
     # Import the full application after the custom runtime has registered with
     # Lambda. This keeps the platform's 10-second initialization phase small;
     # the first bounded invocation owns the heavier application import.
-    from opengeo_api.app import create_app
-
-    application = create_app()
+    application = _application()
     return ApiGatewayV2Adapter(
         cast(AsgiApplication, application),
         invocation_scope=lambda: application.router.lifespan_context(application),
@@ -269,6 +274,17 @@ def _session_adapter() -> ApiGatewayV2Adapter:
 
 def handler(event: Mapping[str, Any], context: object) -> dict[str, Any]:
     del context
+    if event.get("schema") in {"opengeo.assistant.run.1", "opengeo.source-intake.run.1"}:
+        from opengeo_api.assistant_runtime import execute_event
+
+        application = _application()
+
+        async def run_assistant() -> None:
+            async with application.router.lifespan_context(application):
+                await execute_event(application, dict(event))
+
+        asyncio.run(run_assistant())
+        return {"accepted": True}
     preflight = _preflight_response(event)
     if preflight is not None:
         return preflight

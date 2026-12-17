@@ -1,3 +1,4 @@
+import {nativeProjectViewRuntime} from '../scripts/build-maplibre-render-bundle.mjs';
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {inspectStaticMapLayers, staticMapDocument} from "../src/lib/staticMapExport.js";
@@ -84,7 +85,7 @@ test("workbench export requires layer review and loads only the credential-free 
   const requests = [], downloads = [];
   globalThis.document = dom.window.document;
   dom.window.HTMLDialogElement.prototype.showModal = function () {this.open = true;};
-  globalThis.fetch = async (url, options) => {requests.push({url, options}); return {ok: true, text: async () => "/* bundled runtime */"};};
+  globalThis.fetch = async (url, options) => {requests.push({url, options}); return {ok: true, text: async () => url.endsWith("native-map-view.txt") ? nativeProjectViewRuntime() : "/* bundled runtime */"};};
   try {
     const dialog = openStaticMapExport({map: {getStyle: () => input.style, getCenter: () => ({lng: 0, lat: 0}), getZoom: () => 2, getPitch: () => 0, getBearing: () => 0}, layers: input.layers, handles: input.handles, title: "Survey map", download: html => downloads.push(html)});
     const button = [...dialog.querySelectorAll("button")].find(button => button.textContent === "Download HTML");
@@ -93,7 +94,7 @@ test("workbench export requires layer review and loads only the credential-free 
     const consent = [...dialog.querySelectorAll('input[type="checkbox"]')].at(-1);
     consent.click(); assert.equal(button.disabled, false);
     await button.onclick();
-    assert.equal(downloads.length, 1); assert.equal(requests.length, 3);
+    assert.equal(downloads.length, 1); assert.equal(requests.length, 4);
     assert.ok(requests.every(({url, options}) => url.startsWith("/export-runtime/") && options.credentials === "omit"));
     assert.match(dialog.textContent, /Downloaded/);
   } finally {globalThis.document = oldDocument; globalThis.fetch = oldFetch; dom.window.close();}
@@ -104,7 +105,7 @@ test("direct publication insertion requires the same layer consent and never dow
   globalThis.document = dom.window.document;
   dom.window.HTMLDialogElement.prototype.showModal = function () {this.open = true;};
   dom.window.HTMLDialogElement.prototype.close = function () {this.dispatchEvent(new dom.window.Event("close"));};
-  globalThis.fetch = async () => ({ok: true, text: async () => "/* local runtime */"});
+  globalThis.fetch = async url => ({ok: true, text: async () => url.endsWith("native-map-view.txt") ? nativeProjectViewRuntime() : "/* local runtime */"});
   const inserted = [];
   try {
     const dialog = openStaticMapExport({map: {getStyle: () => input.style, getCenter: () => ({lng: 0, lat: 0}), getZoom: () => 2, getPitch: () => 0, getBearing: () => 0},
@@ -162,4 +163,13 @@ test('portable patterns embed bounded pixels only after pinned paint and image c
   value.handles.get('points').boundStyle.images[0].pixels.width=64;
   value.style.layers[0].paint={...part.paint,'fill-opacity':0.1};
   assert.match(inspectStaticMapLayers(value)[0].reason,/Displayed styling differs/);
+});
+
+test("encoded credential keys cannot bypass public tile export eligibility",()=>{
+  for(const key of ["%74oken","%2574oken","API%5fKey","X-Amz-Signature"]){
+    assert.throws(()=>staticMapDocument({...runtime,mode:"live",selectedIds:["raster"],candidates:[{
+      id:"raster",title:"Raster",sourceId:"raster",visible:true,paintOrder:{raster:0},
+      source:{type:"raster",tiles:[`https://tiles.example.test/{z}/{x}/{y}?${key}=synthetic`]},
+      paints:[{id:"raster",source:"raster",type:"raster"}]}]}),/credentials|signed/);
+  }
 });

@@ -2,6 +2,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
 
+import pytest
 from fastapi.testclient import TestClient
 
 from opengeo_api.app import create_app
@@ -22,6 +23,25 @@ OTHER_ORG_ID = UUID("10000000-0000-4000-8000-000000000072")
 PROJECT_ID = UUID("50000000-0000-4000-8000-000000000071")
 DATASET_ID = UUID("80000000-0000-4000-8000-000000000071")
 NOW = datetime(2026, 8, 20, 12, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("canonical", [False, True])
+def test_both_registration_routes_retain_normalized_unique_tag_validation(canonical):
+    from opengeo_api.external_source_routes import (
+        CreateExternalSourceRequest,
+        SourceRegistrationRequest,
+    )
+
+    payload = {
+        "name": "Acceptance reference",
+        "tags": ["Basemap", " basemap "],
+        "source": {"type": "xyz", "url": "https://maps.example.test/{z}/{x}/{y}.png"},
+    }
+    model = SourceRegistrationRequest if canonical else CreateExternalSourceRequest
+    if canonical:
+        payload["library_id"] = PROJECT_ID
+    with pytest.raises(ValueError, match="tags must be unique"):
+        model.model_validate(payload)
 
 
 class PassingProbe:
@@ -360,6 +380,36 @@ def test_arcgis_and_wfs_contracts_pin_collection_fields_order_and_page_limits() 
         "page_size": 750,
         "attribution": "Example planning office",
     }
+
+
+def test_wfs_gml_format_is_validated_before_repository_dispatch() -> None:
+    repository = FakeSourceRepository()
+    client = api_client(repository)
+    source = {
+        "type": "wfs",
+        "url": "https://maps.example.test/geoserver/wfs",
+        "type_name": "water:samples",
+        "geometry_name": "geom",
+        "fields": ["id", "name"],
+        "sort_by": "id",
+        "geometry_type": "Point",
+        "output_format": "application/gml+xml; version=3.2",
+    }
+    response = client.post(
+        f"/projects/{PROJECT_ID}/sources",
+        headers=headers(),
+        json={"name": "GML water samples", "source": source},
+    )
+    assert response.status_code == 201
+    assert repository.calls[0][3].configuration["output_format"] == source["output_format"]
+    source["output_format"] = "text/html"
+    denied = client.post(
+        f"/projects/{PROJECT_ID}/sources",
+        headers=headers(),
+        json={"name": "Invalid source", "source": source},
+    )
+    assert denied.status_code == 422
+    assert len(repository.calls) == 1
 
 
 def test_feature_source_contracts_reject_ambiguous_or_unstable_collection_shapes() -> None:
@@ -797,3 +847,16 @@ def test_cog_reference_preserves_asset_terms_without_fetch_or_ingestion() -> Non
         )
         assert denied.status_code == 422
     assert len(repository.calls) == 1
+
+
+@pytest.mark.parametrize("key", ["token", "%74oken", "%2574oken", "API%5fKey", "X-Amz-Signature"])
+def test_inline_query_credentials_cannot_enter_anonymous_source_records(key):
+    repository = FakeSourceRepository()
+    client = api_client(repository)
+    response = client.post(
+        f"/projects/{PROJECT_ID}/sources",
+        headers=headers(),
+        json=xyz_payload(url=f"https://tiles.example.test/{{z}}/{{x}}/{{y}}.png?{key}=synthetic"),
+    )
+    assert response.status_code == 422
+    assert not repository.calls

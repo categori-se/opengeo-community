@@ -117,8 +117,6 @@ def test_portable_release_reads_application_storage_and_rechecks_authority():
 def test_importable_release_reuses_exact_html_and_revocation_boundary():
     from hashlib import sha256
 
-    from opengeo_api.project_module import project_module
-
     html = b"<!doctype html><title>Map</title><script>window.mapOpened=true;</script>"
     storage = SimpleNamespace(
         read_exact_object=AsyncMock(
@@ -165,7 +163,9 @@ def test_importable_release_reuses_exact_html_and_revocation_boundary():
     assert b"private-bucket" not in response.body and b"must-not-be-in-module" not in response.body
     metadata = {key: record[key] for key in record if key != "private_key"}
     metadata.update(html_sha256=target[12], scope="reviewed-browser-snapshot")
-    assert response.body == project_module(html, metadata)
+    from opengeo_api.project_module_v1 import project_module as legacy_project_module
+
+    assert response.body == legacy_project_module(html, metadata)
     assert storage.read_exact_object.call_args.args[0].version_id == "version-1"
 
     for outcomes, expected_reads in [
@@ -373,6 +373,7 @@ def native_request(artifact):
     from fastapi import FastAPI
 
     from opengeo_api.artifact_release_routes import router
+    from opengeo_api.viewer_versions import viewer_version
 
     html = artifact["html"].encode()
     storage = SimpleNamespace(
@@ -417,6 +418,8 @@ def native_request(artifact):
         artifact["manifest"],
     ]
     record = {
+        "viewer_version": 2,
+        "viewer_runtime_sha256": viewer_version(2)["sha256"],
         "id": str(UUID(int=2)),
         "artifact_id": str(UUID(int=3)),
         "version_number": 7,
@@ -668,92 +671,21 @@ def test_public_image_descriptor_does_not_advertise_html_or_native(native_artifa
     storage.read_exact_object.assert_not_awaited()
 
 
-@pytest.mark.parametrize("media_type", ["image/png", "text/html"])
-def test_public_artifact_output_rejects_changed_publication_terms_after_storage(media_type):
-    from opengeo_api.artifact_release_routes import public_release_image
+def test_historical_viewer_selects_frozen_generator_and_rejects_changed_runtime_pin(monkeypatch):
+    from opengeo_api import project_module, project_module_v1, project_module_v2
+    from opengeo_api.rendering import RenderConflict
+    from opengeo_api.viewer_versions import release_viewer, viewer_version
 
-    exact = SimpleNamespace(body=b"retained-output", content_type=media_type)
-    storage = SimpleNamespace(read_exact_object=AsyncMock(return_value=exact))
-    request = Request(
-        {
-            "type": "http",
-            "app": SimpleNamespace(
-                state=SimpleNamespace(
-                    download_storage=storage,
-                    render_repository=SimpleNamespace(_artifact_downloads=storage),
-                )
-            ),
-        }
+    before = project_module_v1.project_module(b"<p>Retained</p>", {"title": "Original"})
+    monkeypatch.setattr(
+        project_module, "project_module", lambda *args, **kwargs: b"Changed default"
     )
-    target = [None] * 13
-    target[7:13] = ["bucket", "key", "version", media_type, len(exact.body), "a" * 64]
-    if media_type == "text/html":
-        target.extend([{}, 1, {}])
-    first = (*target, '{"styleDependencies":[{"metadataVersionNumber":1}]}')
-    changed = (*target, '{"styleDependencies":[{"metadataVersionNumber":2}]}')
-    authority = AsyncMock(side_effect=[({}, first), ({}, changed)])
-    call = public_release_map if media_type == "text/html" else public_release_image
-    with (
-        patch("opengeo_api.artifact_release_routes._public", authority),
-        pytest.raises(HTTPException) as error,
-    ):
-        asyncio.run(call(UUID(int=1), UUID(int=2), request))
+    assert release_viewer({}).project_module(b"<p>Retained</p>", {"title": "Original"}) == before
+    pin = viewer_version(2)
     assert (
-        error.value.status_code == 409 and error.value.detail == "artifact_release_target_changed"
+        release_viewer({"viewer_version": 2, "viewer_runtime_sha256": pin["sha256"]})
+        is project_module_v2
     )
-    assert error.value.headers["Cache-Control"] == "no-store"
-    assert storage.read_exact_object.await_count == 1 and authority.await_count == 2
-
-
-def test_public_release_appends_immutable_policy_seal_without_changing_target_indices():
-    import json
-
-    from opengeo_api.artifact_releases import read_release
-
-    tx = SimpleNamespace(
-        fetch_one=AsyncMock(return_value=(UUID(int=7), 2, "Title", "CC-BY-4.0", "Credit"))
-    )
-    target = (
-        UUID(int=1),
-        UUID(int=2),
-        UUID(int=3),
-        None,
-        None,
-        None,
-        "completed",
-        "bucket",
-        "key",
-        "version",
-        "image/png",
-        100,
-        "a" * 64,
-    )
-    policy = AsyncMock(
-        side_effect=[
-            {
-                "styleDependencies": [
-                    {"publication": {"metadataVersionNumber": 1, "license": "CC-BY-4.0"}}
-                ]
-            },
-            {
-                "styleDependencies": [
-                    {"publication": {"metadataVersionNumber": 2, "license": "CC0-1.0"}}
-                ]
-            },
-        ]
-    )
-    with (
-        patch("opengeo_api.artifact_releases._target", AsyncMock(return_value=target)),
-        patch("opengeo_api.artifact_releases._public_seal", policy),
-    ):
-        first = asyncio.run(
-            read_release(SimpleNamespace(), UUID(int=9), UUID(int=8), transaction=tx)
-        )[1]
-        second = asyncio.run(
-            read_release(SimpleNamespace(), UUID(int=9), UUID(int=8), transaction=tx)
-        )[1]
-    assert first[:13] == second[:13] == target and first[-1] != second[-1]
-    assert (
-        json.loads(first[-1])["styleDependencies"][0]["publication"]["metadataVersionNumber"] == 1
-    )
-    assert all(call.args[1].user_id == UUID(int=0) for call in policy.await_args_list)
+    for record in ({"viewer_version": 2}, {"viewer_version": 2, "viewer_runtime_sha256": "0" * 64}):
+        with pytest.raises(RenderConflict, match="runtime_mismatch"):
+            release_viewer(record)

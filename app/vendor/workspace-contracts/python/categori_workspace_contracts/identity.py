@@ -22,7 +22,7 @@ collaboration_role_actions = MappingProxyType({
     "editor": ("view", "comment", "review", "edit", "execute"),
     "reviewer": ("view", "comment", "review"), "commenter": ("view", "comment"), "viewer": ("view",),
 })
-_types = {"workspace", "client", "team", "project", "notebook", "document", "artifact", "repository", "source", "connection"}
+_types = {"workspace", "client", "team", "project", "engagement", "notebook", "document", "artifact", "repository", "source", "connection"}
 _principals = {"user", "team", "workspace", "link", "application", "service_account", "notebook"}
 _statuses = {"active", "suspended", "revoked"}
 _id = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,191}")
@@ -458,6 +458,15 @@ def validate_collaboration_resource(resource):
         for key in ("project_id","owner_id"):
             if not _truth(value[key]):
                 errors.append(_issue(f"$.{key}",f"notebook resources require {key}"))
+    if value["resource_type"] == "engagement":
+        if not _truth(value["project_id"]):
+            errors.append(_issue("$.project_id", "engagement resources require project_id"))
+        if not _truth(_read(resource, "owner_id", "ownerId")):
+            errors.append(_issue("$.owner_id", "engagement resources require owner_id"))
+        if value["access_policy"]["inheritance"] != "restricted":
+            errors.append(_issue("$.access_policy.inheritance", "engagement resources require restricted inheritance"))
+        if value["access_policy"]["allow_public_links"] is not False:
+            errors.append(_issue("$.access_policy.allow_public_links", "engagement resources prohibit public links"))
     return errors
 
 

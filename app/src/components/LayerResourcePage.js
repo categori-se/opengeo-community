@@ -16,6 +16,9 @@ import {LayerMetadataCards, metadataCard, recordedLayerMetadata} from "./LayerMe
 import {CatalogPreservationStatus} from "./CatalogPreservationStatus.js";
 import {CatalogArchivePreview, canPreviewCatalogArchive} from "./CatalogArchivePreview.js";
 import {SourceDetails} from "./SourceDetails.js";
+import {CameraEvidenceReview} from "./CameraEvidenceReview.js";
+import {DatasetEvidenceReview} from "./DatasetEvidenceReview.js";
+import {ReusableLayers} from "./ReusableLayers.js";
 
 const REMOTE_SOURCES = new Set(["xyz", "wms", "pmtiles", "geojson", "arcgis", "wfs", "imageserver", "mapserver", "cog", "postgis"]);
 
@@ -24,7 +27,12 @@ const REMOTE_SOURCES = new Set(["xyz", "wms", "pmtiles", "geojson", "arcgis", "w
 export function LayerResourcePage({adapter, target, auth = null}) {
   const root = node("section", "", "platform-surface layer-resource-page");
   let generation = 0, loading, resource;
-  root.dispose = () => {generation++; loading?.dispose(); resource?.dispose?.();};
+  root.hasUnsavedChanges = () => Boolean(resource?.hasUnsavedChanges?.());
+  root.shouldBlockNavigation = () => Boolean(resource?.shouldBlockNavigation?.());
+  const view = root.ownerDocument.defaultView;
+  const beforeUnload = event => {if (root.shouldBlockNavigation()) {event.preventDefault(); event.returnValue = "";}};
+  view?.addEventListener("beforeunload", beforeUnload);
+  root.dispose = () => {generation++; loading?.dispose(); resource?.dispose?.(); view?.removeEventListener("beforeunload", beforeUnload);};
   root.ready = refresh();
   return root;
 
@@ -101,6 +109,10 @@ export function renderLayerResource({dataset, source: recordedSource = null, kno
     root.dispose = () => {disposeEarlier?.(); preview.dispose();};
   }
   root.append(LayerMetadataCards({dataset, source: recordedSource, knowledge}));
+  if(typeof adapter.listReusableLayers==="function"){
+    const reusable=ReusableLayers({adapter,dataset});root.append(reusable);
+    const disposeEarlier=root.dispose;root.dispose=()=>{disposeEarlier?.();reusable.dispose();};
+  }
   root.append(node("p", nonSpatial ? "Non-spatial resource · review files, columns or document text below. Geometry is not required." : `Catalog spatial search: ${catalogSpatialStatus(dataset)}`, "layer-metadata-note"));
   if (!nonSpatial && dataset.sourceType === "upload" && dataset.currentVersionId && adapter.listManagedDisplays) {
     const displays = lazyPanel("Tiled map displays", async () => {
@@ -228,6 +240,15 @@ export function renderLayerResource({dataset, source: recordedSource = null, kno
     jsonDetails("Recorded catalog fields", dataset));
   const governedMetadata = LayerGovernedMetadata({adapter, datasetId: dataset.id, accountId});
   root.append(metadata, governedMetadata, resourceKnowledge);
+  if (adapter.getDatasetKnowledge && adapter.saveDatasetKnowledge) {
+    const cameraEvidence = CameraEvidenceReview({adapter, dataset, accountId});
+    const sharedEvidence = DatasetEvidenceReview({adapter, dataset, accountId});
+    root.append(cameraEvidence, sharedEvidence);
+    root.hasUnsavedChanges = () => cameraEvidence.hasUnsavedChanges() || sharedEvidence.hasUnsavedChanges();
+    root.shouldBlockNavigation = () => cameraEvidence.shouldBlockNavigation() || sharedEvidence.shouldBlockNavigation();
+    const disposeBeforeEvidence = root.dispose;
+    root.dispose = () => {disposeBeforeEvidence?.(); cameraEvidence.dispose(); sharedEvidence.dispose();};
+  }
   if (dataset.sourceType === "upload" && dataset.status === "active" && dataset.capabilities?.edit
       && adapter.createDatasetRefreshReview && adapter.acceptDatasetRefreshReview) {
     const capture = ["getDatasetVersionLineage", "getProtectedCopy", "getSource", "createExternalSourceCopyEstimate", "createProtectedCopy"].every(key => typeof adapter[key] === "function")

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "contract": "@categori/workspace-contracts",
-  "version": "0.1.0-alpha.9",
+  "version": "0.1.0-alpha.11",
   "evaluation_time": "2026-10-05T12:00:00Z",
   "cases": [
     {
@@ -11814,6 +11814,259 @@
           "message": "notebook resources require owner_id"
         }
       ]
+    },
+    {
+      "name": "validate_collaboration_resource engagement exact restricted resource",
+      "operation": "validate_collaboration_resource",
+      "input": {
+        "schema_version": 1,
+        "resource_type": "engagement",
+        "resource_id": "engagement_original",
+        "workspace_id": "workspace_original",
+        "project_id": "project_original",
+        "owner_id": "user_owner",
+        "creator_id": "user_owner",
+        "access_policy": {
+          "inheritance": "restricted",
+          "allow_public_links": false
+        }
+      },
+      "expected": []
+    },
+    {
+      "name": "validate_collaboration_resource engagement missing project",
+      "operation": "validate_collaboration_resource",
+      "input": {
+        "schema_version": 1,
+        "resource_type": "engagement",
+        "resource_id": "engagement_original",
+        "workspace_id": "workspace_original",
+        "project_id": null,
+        "owner_id": "user_owner",
+        "creator_id": "user_owner",
+        "access_policy": {
+          "inheritance": "restricted",
+          "allow_public_links": false
+        }
+      },
+      "expected": [
+        {
+          "path": "$.project_id",
+          "message": "engagement resources require project_id"
+        }
+      ]
+    },
+    {
+      "name": "validate_collaboration_resource engagement missing owner",
+      "operation": "validate_collaboration_resource",
+      "input": {
+        "schema_version": 1,
+        "resource_type": "engagement",
+        "resource_id": "engagement_original",
+        "workspace_id": "workspace_original",
+        "project_id": "project_original",
+        "owner_id": null,
+        "creator_id": "user_owner",
+        "access_policy": {
+          "inheritance": "restricted",
+          "allow_public_links": false
+        }
+      },
+      "expected": [
+        {
+          "path": "$.owner_id",
+          "message": "engagement resources require owner_id"
+        }
+      ]
+    },
+    {
+      "name": "validate_collaboration_resource engagement rejects inherited authority",
+      "operation": "validate_collaboration_resource",
+      "input": {
+        "schema_version": 1,
+        "resource_type": "engagement",
+        "resource_id": "engagement_original",
+        "workspace_id": "workspace_original",
+        "project_id": "project_original",
+        "owner_id": "user_owner",
+        "creator_id": "user_owner",
+        "access_policy": {
+          "inheritance": "inherit",
+          "allow_public_links": false
+        }
+      },
+      "expected": [
+        {
+          "path": "$.access_policy.inheritance",
+          "message": "engagement resources require restricted inheritance"
+        }
+      ]
+    },
+    {
+      "name": "validate_collaboration_resource engagement rejects public links",
+      "operation": "validate_collaboration_resource",
+      "input": {
+        "schema_version": 1,
+        "resource_type": "engagement",
+        "resource_id": "engagement_original",
+        "workspace_id": "workspace_original",
+        "project_id": "project_original",
+        "owner_id": "user_owner",
+        "creator_id": "user_owner",
+        "access_policy": {
+          "inheritance": "restricted",
+          "allow_public_links": true
+        }
+      },
+      "expected": [
+        {
+          "path": "$.access_policy.allow_public_links",
+          "message": "engagement resources prohibit public links"
+        }
+      ]
+    },
+    {
+      "name": "resolve_resource_access engagement no project inheritance",
+      "operation": "resolve_resource_access",
+      "input": {
+        "principal": {
+          "principal_type": "user",
+          "principal_id": "user_reviewer"
+        },
+        "resource": {
+          "schema_version": 1,
+          "resource_type": "engagement",
+          "resource_id": "engagement_original",
+          "workspace_id": "workspace_original",
+          "project_id": "project_original",
+          "owner_id": "user_owner",
+          "creator_id": "user_owner",
+          "access_policy": {
+            "inheritance": "restricted",
+            "allow_public_links": false
+          },
+          "client_id": null,
+          "team_id": null
+        },
+        "grants": [],
+        "parentAccess": [
+          "view",
+          "review",
+          "manage_access"
+        ],
+        "now": "2026-10-05T12:00:00Z"
+      },
+      "expected": {
+        "schema_version": 1,
+        "resource_type": "engagement",
+        "resource_id": "engagement_original",
+        "principal_type": "user",
+        "principal_id": "user_reviewer",
+        "allowed_actions": [],
+        "denied_actions": [],
+        "owner": false,
+        "inherited": false,
+        "valid": true,
+        "issues": [],
+        "provenance": {},
+        "grant_evaluations": []
+      }
+    },
+    {
+      "name": "resolve_resource_access engagement exact native User grant",
+      "operation": "resolve_resource_access",
+      "input": {
+        "principal": {
+          "principal_type": "user",
+          "principal_id": "user_reviewer"
+        },
+        "resource": {
+          "schema_version": 1,
+          "resource_type": "engagement",
+          "resource_id": "engagement_original",
+          "workspace_id": "workspace_original",
+          "project_id": "project_original",
+          "owner_id": "user_owner",
+          "creator_id": "user_owner",
+          "access_policy": {
+            "inheritance": "restricted",
+            "allow_public_links": false
+          },
+          "client_id": null,
+          "team_id": null
+        },
+        "grants": [
+          {
+            "schema_version": 1,
+            "grant_id": "grant_engagement",
+            "resource_type": "engagement",
+            "resource_id": "engagement_original",
+            "workspace_id": "workspace_original",
+            "subject_type": "user",
+            "subject_id": "user_reviewer",
+            "role": null,
+            "actions": [
+              "view",
+              "review"
+            ],
+            "effect": "allow",
+            "status": "active",
+            "not_before": null,
+            "expires_at": null,
+            "conditions": {},
+            "created_by": "user_owner",
+            "note": "",
+            "revision": 1,
+            "created_at": "2026-10-05T12:00:00.000Z",
+            "updated_at": "2026-10-05T12:00:00.000Z"
+          }
+        ],
+        "parentAccess": [],
+        "now": "2026-10-05T12:00:00Z"
+      },
+      "expected": {
+        "schema_version": 1,
+        "resource_type": "engagement",
+        "resource_id": "engagement_original",
+        "principal_type": "user",
+        "principal_id": "user_reviewer",
+        "allowed_actions": [
+          "view",
+          "review"
+        ],
+        "denied_actions": [],
+        "owner": false,
+        "inherited": false,
+        "valid": true,
+        "issues": [],
+        "provenance": {
+          "view": {
+            "allowed_by": [
+              {
+                "source_type": "grant",
+                "source_id": "grant_engagement"
+              }
+            ],
+            "denied_by": []
+          },
+          "review": {
+            "allowed_by": [
+              {
+                "source_type": "grant",
+                "source_id": "grant_engagement"
+              }
+            ],
+            "denied_by": []
+          }
+        },
+        "grant_evaluations": [
+          {
+            "grant_id": "grant_engagement",
+            "applicable": true,
+            "reason": "allow"
+          }
+        ]
+      }
     }
   ]
 }

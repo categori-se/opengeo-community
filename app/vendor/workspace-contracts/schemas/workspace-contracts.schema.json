@@ -41,7 +41,7 @@
       "enum": ["view", "comment", "review", "edit", "execute", "use_connection", "manage_access", "delete"]
     },
     "resourceType": {
-      "enum": ["workspace", "client", "team", "project", "notebook", "document", "artifact", "repository", "source", "connection"]
+      "enum": ["workspace", "client", "team", "project", "engagement", "notebook", "document", "artifact", "repository", "source", "connection"]
     },
     "principalType": {
       "enum": ["user", "team", "workspace", "link", "application", "service_account", "notebook"]
@@ -81,6 +81,19 @@
           "then": {
             "required": ["notebook_id", "project_id", "creator_id", "owner_id"],
             "properties": {"owner_id": {"$ref": "#/$defs/id"}}
+          }
+        },
+        {
+          "if": {"properties": {"resource_type": {"const": "engagement"}}, "required": ["resource_type"]},
+          "then": {
+            "required": ["project_id", "owner_id"],
+            "properties": {
+              "project_id": {"$ref": "#/$defs/id"},
+              "owner_id": {"$ref": "#/$defs/id"},
+              "access_policy": {
+                "properties": {"inheritance": {"const": "restricted"}, "allow_public_links": {"const": false}}
+              }
+            }
           }
         }
       ]

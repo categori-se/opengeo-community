@@ -12,11 +12,11 @@ if TYPE_CHECKING:
 from uuid import UUID
 
 from opengeo_api.authorization import Action
-from opengeo_api.json_canonical import canonical_json_bytes
 from opengeo_api.project_artifacts import _edition_manifest
 from opengeo_api.rendering import RenderConflict, RenderNotFound
 from opengeo_api.saved_map_publication import load_saved_map_seal
 from opengeo_api.tenant_database import TenantContext
+from opengeo_api.viewer_versions import CURRENT_VIEWER_VERSION, viewer_version
 
 
 async def _target(
@@ -83,14 +83,13 @@ async def _target(
 
 async def _public_seal(
     tx: TenantTransaction, context: TenantContext, target: tuple[Any, ...]
-) -> dict[str, Any]:
+) -> None:
     if target[10] == "text/html":
         from opengeo_api.portable_artifact_publication import public_portable_seal
 
-        return await public_portable_seal(tx, context, target)
-    return await load_saved_map_seal(
-        tx, context, target[2], target[0], target[4], target[3], public=True
-    )
+        await public_portable_seal(tx, context, target)
+        return
+    await load_saved_map_seal(tx, context, target[2], target[0], target[4], target[3], public=True)
 
 
 async def create_release(
@@ -133,10 +132,12 @@ async def create_release(
                     "artifact_id": str(artifact_id),
                     "version_number": version,
                 }
+        viewer = viewer_version(CURRENT_VIEWER_VERSION)
         row = await tx.fetch_one(
             """INSERT INTO app.project_artifact_releases
-            (organization_id,artifact_id,version_number,title,license,attribution,created_by,creation_key)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (organization_id,artifact_id,version_number,title,license,attribution,created_by,creation_key,
+             viewer_version,viewer_runtime_sha256)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (
                 context.organization_id,
                 artifact_id,
@@ -146,6 +147,7 @@ async def create_release(
                 attribution,
                 context.user_id,
                 creation_key,
+                viewer["version"], viewer["sha256"],
             ),
         )
         if row is None:
@@ -196,7 +198,8 @@ async def read_release(
 
     async def operation(tx: TenantTransaction) -> tuple[dict[str, Any], tuple[Any, ...]]:
         row = await tx.fetch_one(
-            """SELECT artifact_id,version_number,title,license,attribution
+            """SELECT artifact_id,version_number,title,license,attribution,
+              viewer_version,viewer_runtime_sha256
             FROM app.project_artifact_releases WHERE organization_id=%s AND id=%s
             AND revoked_at IS NULL""",
             (organization_id, release_id),
@@ -204,11 +207,7 @@ async def read_release(
         if row is None:
             raise RenderNotFound("artifact_release")
         target = await _target(tx, context, row[0], row[1])
-        publication_seal = await _public_seal(tx, context, target)
-        # Preserve all existing output/portable tuple positions. The final
-        # internal canonical seal lets readers detect changed public metadata,
-        # Style terms or source eligibility across a bounded object read.
-        target = (*target, canonical_json_bytes(publication_seal).decode("utf-8"))
+        await _public_seal(tx, context, target)
         return (
             {
                 "id": str(release_id),
@@ -218,6 +217,8 @@ async def read_release(
                 "title": row[2],
                 "license": row[3],
                 "attribution": row[4],
+                **({"viewer_version": row[5], "viewer_runtime_sha256": row[6]}
+                   if len(row) > 6 else {}),
                 "media_type": target[10],
                 **(
                     {"network_required": bool(target[13].get("networkDependencies"))}

@@ -6,6 +6,7 @@ export const collaborationResourceTypes = Object.freeze({
   client: "client",
   team: "team",
   project: "project",
+  engagement: "engagement",
   notebook: "notebook",
   document: "document",
   artifact: "artifact",
@@ -179,6 +180,12 @@ export function validateCollaborationResource(resource) {
   if (value.resource_type === collaborationResourceTypes.notebook) {
     if (!value.project_id) errors.push(issue("$.project_id", "notebook resources require project_id"));
     if (!value.owner_id) errors.push(issue("$.owner_id", "notebook resources require owner_id"));
+  }
+  if (value.resource_type === collaborationResourceTypes.engagement) {
+    if (!value.project_id) errors.push(issue("$.project_id", "engagement resources require project_id"));
+    if (!read(resource, "owner_id", "ownerId")) errors.push(issue("$.owner_id", "engagement resources require owner_id"));
+    if (value.access_policy.inheritance !== collaborationInheritanceModes.restricted) errors.push(issue("$.access_policy.inheritance", "engagement resources require restricted inheritance"));
+    if (value.access_policy.allow_public_links !== false) errors.push(issue("$.access_policy.allow_public_links", "engagement resources prohibit public links"));
   }
   return errors;
 }

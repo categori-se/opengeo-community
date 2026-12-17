@@ -55,6 +55,10 @@ scope, pricing and service commitments are agreed individually. The community
 edition provides the full suite of tools under Apache-2.0. These services help
 organizations use and operate the same software.
 
+Configurable map exports, native/isolated consumer modules, source intake and
+session protections are Community tools. Exporting and self-hosting them do not
+require a paid support agreement. See the [map export guide](docs/map-exports.md).
+
 The main [Studio instance](https://studio.opengeo.tools/) is an example of that
 operated application. Access to it and continuing managed operation are separate
 arrangements from receiving the source. Self-hosted installations remain usable
