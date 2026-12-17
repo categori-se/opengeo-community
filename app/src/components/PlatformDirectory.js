@@ -1,3 +1,5 @@
+import {graduatedLegendEntries} from "../lib/thematicStyle.js";
+import {publicMapArtifactPreviewUrl} from "../lib/apiClient.js";
 import {catalogSourceTree} from "../lib/catalogSourceTree.js";
 import {SourceIntake} from "./SourceIntake.js";
 import {SemanticCatalogSearch} from "./SemanticCatalogSearch.js";
@@ -58,7 +60,6 @@ export function PlatformDirectory({
   view = null,
   publicResourceTarget = null,
   publicCatalog = null,
-  defaultOfferings = [],
   navigationManagedExternally = false,
   initialDirectory = null,
   initialIdentity = null
@@ -246,7 +247,7 @@ export function PlatformDirectory({
         deployment,
         federation,
         view,
-        publicResourceTarget, defaultOfferings
+        publicResourceTarget
       });
       return;
     }
@@ -258,7 +259,7 @@ export function PlatformDirectory({
     }
     if (["projects", "ai"].includes(activeView) && !newProjectIntent()) {
       renderDirectoryState(root, {...state, directoryDetailsLoading: false}, refresh, auth,
-        {deployment, federation, view, publicResourceTarget, defaultOfferings});
+        {deployment, federation, view, publicResourceTarget});
       return;
     }
     if (activeView === "access") state.accessDirectoryInventory ??= {
@@ -269,7 +270,7 @@ export function PlatformDirectory({
       deployment,
       federation,
       view,
-      publicResourceTarget, defaultOfferings
+      publicResourceTarget
     });
     const creationIdentity = creationDraft ? coreIdentity : null;
     const completeState = await loadDirectorySupplements(adapter, essentialState, {view: activeView});
@@ -282,7 +283,7 @@ export function PlatformDirectory({
       if (identityStatus) {
         directoryCore = null; coreIdentity = null;
         renderDirectoryState(root, {status: identityStatus, adapter}, refresh, auth,
-          {deployment, federation, view, publicResourceTarget, defaultOfferings});
+          {deployment, federation, view, publicResourceTarget});
         return;
       }
     }
@@ -295,7 +296,7 @@ export function PlatformDirectory({
       {...completeState, directoryDetailsLoading: false},
       refresh,
       auth,
-      {deployment, federation, view, publicResourceTarget, creationDraft, defaultOfferings}
+      {deployment, federation, view, publicResourceTarget, creationDraft}
     );
     const nextSearch = root.querySelector('.platform-project-directory input[type="search"]');
     if (nextSearch && searchValue) {
@@ -316,7 +317,7 @@ export function renderDirectoryState(
   state,
   retry,
   auth = null,
-  {deployment = null, federation = [], view = null, publicResourceTarget = null, creationDraft = null, defaultOfferings = []} = {}
+  {deployment = null, federation = [], view = null, publicResourceTarget = null, creationDraft = null} = {}
 ) {
   const creationFocus = creationDraft?.panel.contains(root.ownerDocument.activeElement)
     ? root.ownerDocument.activeElement : null;
@@ -578,7 +579,7 @@ export function renderDirectoryState(
 
   const dataCatalog = organizationCatalog(state, {
     autoload: activeView === "data" && !state.directoryDetailsLoading,
-    publicResourceTarget, defaultOfferings
+    publicResourceTarget
   });
   root.catalogDirectory = dataCatalog;
   dataCatalog.id = "data";
@@ -605,8 +606,6 @@ export function renderDirectoryState(
   if (activeView === "projects") {
     root.compositionDirectory = CompositionDirectory({adapter: state.adapter, loading: state.directoryDetailsLoading, ...state.summaryQuery});
     root.append(primaryActions, ...(creation ? [creation] : []), root.compositionDirectory);
-  } else if (activeView === "ai") {
-    root.resourceDirectory = AIWorkflows({adapter: state.adapter}); root.append(root.resourceDirectory);
   } else if (activeView === "styles") {
     if (state.directoryDetailsLoading) root.append(text("p", "Loading Styles…"));
     else {root.resourceDirectory = StyleLibrary({adapter: state.adapter, containers: state.projects}); root.append(root.resourceDirectory);}
@@ -805,13 +804,12 @@ function directoryHref(view, adapterKind = null, publicResourceTarget = null) {
 function directoryView(value = null) {
   if (newProjectIntent() === "publication") return "publishing";
   const requested = value ?? new URLSearchParams(globalThis.location?.search ?? "").get("view");
-  return ["projects", "data", "sources", "publishing", "teams", "collections", "locations", "access", "styles", "ai"].includes(requested)
+  return ["projects", "data", "sources", "publishing", "teams", "collections", "locations", "access", "styles"].includes(requested)
     ? requested
     : "projects";
 }
 
 function directoryViewCopy(view, state) {
-  if (view === "ai") return {title: "AI workflows", description: "Set up your AI connection, configure a study and review generated maps or baseline drafts."};
   if (view === "styles") return {title: "Styles", description: "Create, preview and keep reusable map symbols and patterns."};
   if (view === "access") return {title: "Data access settings", description: "Manage shared data and permissions for existing access containers. These settings do not represent additional Projects."};
   if (view === "locations") return {title: "Geographic tags", description: "Select a place to see its boundary, find related layers or reuse its search area."};
@@ -2657,17 +2655,20 @@ function labeledField(label, control, className = "") {
   return field;
 }
 
-export function organizationCatalog(state, {autoload = false, publicResourceTarget = null, defaultOfferings = []} = {}) {
+export function organizationCatalog(state, {autoload = false, publicResourceTarget = null} = {}) {
   const section = document.createElement("section");
   section.className = "platform-catalog-search";
+  let disposed = false;
+  const publicController = new AbortController();
+  const openingAdapter = state.adapter, openingOrganization = state.organization.id;
   const registration = CatalogSourceRegistration({adapter: state.adapter, projects: state.projects, organization: state.organization});
   if (registration) section.append(registration);
   section.append(
     text("p", "Governed discovery", "platform-eyebrow"),
-    text("h2", "Catalog"),
+    text("h2", "Layers, datasets and files"),
     text(
       "p",
-      "Browse sources, services and files. Open a Layer’s details or inspect it on a map.",
+      "Select a resource to inspect its metadata and reuse it. Saved layer presentations show how resources appear in maps.",
       "platform-subtitle"
     )
   );
@@ -2779,72 +2780,6 @@ export function organizationCatalog(state, {autoload = false, publicResourceTarg
   }
   filters.append(filterFields);
   form.append(mode, entries, query, publicKind, submit, filters);
-  const formatFilter=document.createElement("select");formatFilter.ariaLabel="Catalog file type";
-  formatFilter.append(option("","All types"));
-  for(const kind of ["arcgis","cog","csv","geojson","geopackage","geoparquet","geotiff","imageserver","mapserver","pmtiles","shapefile","wfs","wms","xyz","pdf","kml"])formatFilter.append(option(kind,kind));
-  form.insertBefore(formatFilter,submit);
-  entries.addEventListener("change",()=>{formatFilter.hidden=mode.value!=="authorized"||entries.value!=="datasets";});
-  const unregistered = document.createElement("input");unregistered.type = "checkbox";
-  const unregisteredLabel = text("label", " Show unregistered defaults");unregisteredLabel.prepend(unregistered);
-  unregisteredLabel.className = "catalog-registration-filter";
-  const breadcrumb = text("p", "Catalog / All sources", "catalog-breadcrumb");
-  let defaultsOnly = false, disposed = false, sourceSelection=null, sourceGroups=[], sortBy="modified", sortDesc=true, folderView="folders";
-  const layout = document.createElement("div");layout.className = "catalog-explorer";
-  const libraries = document.createElement("nav");libraries.className = "catalog-library-tree";libraries.ariaLabel = "Catalog sources and access libraries";
-  const listing = document.createElement("div");listing.className = "catalog-explorer-list";
-  const libraryButton = (label, id = "", defaults = false, target=libraries) => {
-    const button = action(label, () => {
-      sourceSelection=null;defaultsOnly = defaults;project.value = id;if(!id&&!defaults)folderView="folders";
-      breadcrumb.textContent = `Catalog / ${label}`;
-      for (const sibling of libraries.querySelectorAll("button")) sibling.removeAttribute("aria-current");
-      button.setAttribute("aria-current", "page");void search(0);
-    });button.className = "catalog-library-item";target.append(button);return button;
-  };
-  const browseSource=node=>{
-    sourceSelection=node;defaultsOnly=false;folderView="layers";
-    if(node.workspaceId)project.value=node.workspaceId;else project.value="";
-    breadcrumb.textContent=`Catalog / ${node.source?.provider??"Files without a recorded source"}${node.level===1?" / "+node.label:""}`;
-    void search(0);
-  };
-  const renderSources=()=>{
-    libraries.replaceChildren();
-    const all=libraryButton("All sources");if(!sourceSelection&&!project.value&&!defaultsOnly)all.setAttribute("aria-current","page");
-    if(typeof state.adapter.setCatalogRegistration==="function"){const defaults=libraryButton("Default Layers","",true);if(defaultsOnly)defaults.setAttribute("aria-current","page");}
-    for(const node of catalogSourceTree(sourceGroups,[],state.projects)){
-      const branch=document.createElement("details");branch.className="catalog-source-branch";
-      branch.open=sourceSelection?.key===node.key||node.children.some(c=>c.key===sourceSelection?.key);
-      const title=text("summary",node.label);title.append(text("small",node.count.toLocaleString()));branch.append(title);
-      const add=(child,label)=>{const b=action(label,()=>browseSource(child));b.className="catalog-library-item";if(sourceSelection?.key===child.key)b.setAttribute("aria-current","page");branch.append(b);};
-      add(node,"All layers from this source");
-      for(const child of node.children)add(child,`${child.label} · ${child.count.toLocaleString()}`);
-      libraries.append(branch);
-    }
-    const access=document.createElement("details");access.className="catalog-access-libraries";access.append(text("summary","Access libraries"));
-    for(const library of state.projects)libraryButton(library.name,library.id,false,access);
-    libraries.append(access);
-  };
-  renderSources();
-  const registrationActionFactory = ({dataset}) => {
-    const root = document.createElement("div"), status = text("p", "", "platform-note");status.role = "status";
-    const registered = dataset.catalogDefault.registered;
-    const button = action(registered ? "Unregister" : "Register again", async () => {
-      button.disabled = true;
-      try {
-        const adapter = state.adapter;let context = null;
-        if (adapter.tokenProvider || adapter.organizationProvider) {
-          const {tokenProvider, organizationProvider, baseUrl} = adapter;
-          if (typeof tokenProvider !== "function" || typeof organizationProvider !== "function") throw Error("Sign-in scope unavailable");
-          context = Object.freeze({tokenProvider, organizationProvider, baseUrl,
-            token: await tokenProvider.call(adapter), organization: String(await organizationProvider.call(adapter)).toLowerCase()});
-          await adapter.assertCollectionContext(context);
-        }
-        await adapter.setCatalogRegistration(dataset.id, !registered, {context});
-        if (!disposed && section.isConnected) await search(0);
-      } catch {status.textContent = "The registration change could not be confirmed. Refresh the Catalog before trying again.";button.disabled = false;}
-    });
-    button.title = "Change your Catalog registration. Saved Project Layers and source data are preserved.";
-    root.append(button, status);return root;
-  };
   const pageSize = 24;
   const layerPageSize = 50;
   let offset = 0;
@@ -2859,7 +2794,7 @@ export function organizationCatalog(state, {autoload = false, publicResourceTarg
   pagination.className = "platform-controls";
   pagination.setAttribute("aria-label", "Dataset catalog pages");
   pagination.append(previousPage, nextPage);
-  const currentGroupState = () => results.querySelector(".catalog-details")?.getGroupState?.() ?? new Map([...results.querySelectorAll("details[data-group-key]")]
+  const currentGroupState = () => new Map([...results.querySelectorAll("details[data-group-key]")]
     .map(group => [group.dataset.groupKey, group.open]));
   const search = async (requestedOffset = 0) => {
     const generation = ++searchGeneration;
@@ -2924,10 +2859,7 @@ export function organizationCatalog(state, {autoload = false, publicResourceTarg
           : "No matching layers or datasets.";
       } else {
         const placeUri = place.value.trim() ? placeIdentity(place.value) : null;
-        const resourceFilters = {
-          format:formatFilter.value||null, sourceUrl:sourceSelection?.source?.url??(sourceSelection?"unrecorded":null), sortBy, sortDesc,
-          includeUnregisteredDefaults: unregistered.checked,
-          defaultsOnly,
+        const records = await state.adapter.searchDatasets({
           bbox,
           placeUri,
           query: query.value.trim() || null,
@@ -2938,12 +2870,7 @@ export function organizationCatalog(state, {autoload = false, publicResourceTarg
           updatedBefore: through,
           limit: pageSize + 1,
           offset: requestedOffset
-        };
-        const [records,folders]=await Promise.all([
-          state.adapter.searchDatasets(resourceFilters),
-          requestedOffset===0&&typeof state.adapter.listCatalogSources==="function"
-            ? state.adapter.listCatalogSources({...resourceFilters,sourceUrl:null,offset:0}) : Promise.resolve(null)
-        ]);
+        });
         if (generation !== searchGeneration) return;
         offset = requestedOffset;
         nextOffset = records.length > pageSize ? offset + pageSize : null;
@@ -2951,17 +2878,11 @@ export function organizationCatalog(state, {autoload = false, publicResourceTarg
         const existing = new Set((requestedOffset === 0 ? [] : loadedDatasets).map(record => record.id));
         const added = selected.filter(record => !existing.has(record.id));
         loadedDatasets = requestedOffset === 0 ? added : [...loadedDatasets, ...added];
-        if(folders){sourceGroups=folders;renderSources();}
-        const matchingSourceGroups=sourceGroups.filter(g=>!sourceSelection||(sourceSelection.source
-          ? g.source&&(sourceSelection.level===0?g.source.providerKey===sourceSelection.source.providerKey:g.key===sourceSelection.key)
-          : !g.source&&(!sourceSelection.workspaceId||g.workspaceId===sourceSelection.workspaceId)));
         const current = results.querySelector(".platform-catalog-grouped-results");
         if (requestedOffset > 0 && current) {
           current.appendRecords(added);
         } else replaceResults(catalogTable(added, state.projects, state.adapter?.kind,
-          {adapter:state.adapter,placeUri,groupState:currentGroupState(),detailsView:true,registrationActionFactory,
-            sourceGroups:matchingSourceGroups,activeSourceKey:sourceSelection?.key,onBrowseSource:browseSource,sortBy,sortDesc,viewMode:folderView,onViewChange:value=>{folderView=value;},
-            onSort:(key,descending)=>{sortBy=key;sortDesc=descending;void search(0);}}));
+          {adapter:state.adapter,placeUri,groupState:currentGroupState()}));
         const total = records[0]?.catalogMatchCount;
         feedback.textContent = loadedDatasets.length
           ? `${Number.isInteger(total) ? `${total.toLocaleString()} matching records · ` : ""}${loadedDatasets.length.toLocaleString()} loaded${nextOffset !== null ? " · load more available" : " · all results loaded"}.`
@@ -2995,7 +2916,7 @@ export function organizationCatalog(state, {autoload = false, publicResourceTarg
     event.preventDefault();
     void search(0);
   });
-  for (const control of [mode, entries, query, client, project, classification, publicKind, bounds, place, temporalStart, temporalEnd, formatFilter]) control.addEventListener([query, bounds, place, temporalStart, temporalEnd].includes(control) ? "input" : "change", () => {
+  for (const control of [mode, entries, query, client, project, classification, publicKind, bounds, place, temporalStart, temporalEnd]) control.addEventListener([query, bounds, place, temporalStart, temporalEnd].includes(control) ? "input" : "change", () => {
     searchGeneration++;
     displayedLayers = null;
     offset = 0;
@@ -3013,7 +2934,6 @@ export function organizationCatalog(state, {autoload = false, publicResourceTarg
     classification.hidden = published;
     entries.hidden = published;
     publicKind.hidden = !published;
-    formatFilter.hidden=published||entries.value!=="datasets";
     query.placeholder = published ? "Search published resources" : "Search all accessible data";
     query.ariaLabel = published
       ? "Search published resources"
@@ -3022,9 +2942,7 @@ export function organizationCatalog(state, {autoload = false, publicResourceTarg
       ? "Published search covers explicitly public, published resources."
       : "Search covers all accessible records. Load more browses the next page.";
   });
-  unregistered.onchange = () => void search(0);
-  listing.append(form, unregisteredLabel, feedback, results, pagination);
-  layout.append(libraries, listing);section.append(breadcrumb, layout, discoveryNote);
+  section.append(form, discoveryNote, feedback, results, pagination);
   const staticSearch = !state.directoryDetailsLoading && !publicResourceTarget ? StaticItemSearch({
     onReference: ["searchDatasets", "getSource", "createSource"].every(key => typeof state.adapter[key] === "function")
       ? reference => StaticItemCatalogRegistration({adapter: state.adapter, reference, projects: state.projects, organization: state.organization}) : null
@@ -3046,7 +2964,7 @@ export function organizationCatalog(state, {autoload = false, publicResourceTarg
   const sourceIntake = !publicResourceTarget && !state.directoryDetailsLoading
     ? SourceIntake({adapter: state.adapter, projects: state.projects, organization: state.organization}) : null;
   if (sourceIntake) section.append(sourceIntake);
-  section.dispose = () => {disposed = true;searchGeneration++; loadPreview?.dispose?.(); disposeResults(); staticSearch?.dispose(); stacSearch?.dispose(); ckan?.dispose(); semanticSearch?.dispose(); sourceIntake?.dispose();};
+  section.dispose = () => {disposed = true; publicController.abort();searchGeneration++; loadPreview?.dispose?.(); disposeResults(); staticSearch?.dispose(); stacSearch?.dispose(); ckan?.dispose(); semanticSearch?.dispose(); sourceIntake?.dispose();};
   section.shouldBlockNavigation = options => Boolean(ckan?.shouldBlockNavigation(options) || sourceIntake?.shouldBlockNavigation(options));
   if(state.directoryDetailsLoading) {
     form.inert=true;
@@ -3072,7 +2990,10 @@ export function organizationCatalog(state, {autoload = false, publicResourceTarg
         target: publicResourceTarget,
         results,
         feedback,
-        controls: [mode, query, client, project, classification, publicKind, submit]
+        controls: [mode, query, client, project, classification, publicKind, submit],
+        signal: publicController.signal,
+        isCurrent: (() => {const generation = searchGeneration; return () => !disposed && generation === searchGeneration
+          && state.adapter === openingAdapter && state.organization.id === openingOrganization;})()
       });
     } else {
       feedback.textContent = "Loading authorized datasets…";
@@ -3082,9 +3003,23 @@ export function organizationCatalog(state, {autoload = false, publicResourceTarg
   return section;
 }
 
-async function loadPublicResourceDetail({state, target, results, feedback, controls}) {
+async function loadPublicResourceDetail({state, target, results, feedback, controls, signal, isCurrent}) {
+  const adapter = state.adapter, organizationId = state.organization.id;
+  const opening = {baseUrl: adapter.baseUrl, tokenProvider: adapter.tokenProvider, organizationProvider: adapter.organizationProvider,
+    projectId: target.projectId, resourceId: target.resourceId};
+  // Anonymous discovery never invokes an authentication provider. Snapshot only
+  // the mounted context; every public request remains independently anonymous.
+  const guard = () => {
+    if (!isCurrent() || signal.aborted || state.adapter !== adapter || state.organization.id !== organizationId
+      || adapter.baseUrl !== opening.baseUrl || adapter.tokenProvider !== opening.tokenProvider
+      || adapter.organizationProvider !== opening.organizationProvider
+      || target.projectId !== opening.projectId || target.resourceId !== opening.resourceId) {
+      throw new DOMException("Public resource context changed", "AbortError");
+    }
+  };
   for (const control of controls) control.disabled = true;
   try {
+    guard();
     if (typeof state.adapter.getPublicResource !== "function") {
       throw Object.assign(new Error("public resource unavailable"), {
         code: "public_resource_unavailable"
@@ -3093,8 +3028,9 @@ async function loadPublicResourceDetail({state, target, results, feedback, contr
     const record = await state.adapter.getPublicResource(
       state.organization.id,
       target.projectId,
-      target.resourceId
+      target.resourceId, {signal}
     );
+    guard();
     if (record.community.organizationId !== state.organization.id
       || record.community.projectId !== target.projectId
       || record.id !== target.resourceId) {
@@ -3103,6 +3039,11 @@ async function loadPublicResourceDetail({state, target, results, feedback, contr
       });
     }
     const detail = publicResourceDetail(record, state.adapter);
+    const renderPreview = async (preview, error = null) => {
+      guard(); const previous = detail.querySelector(".platform-public-resource-preview");
+      previous?.dispose?.(); previous?.replaceWith(publicResourcePreview(record, preview, error));
+    };
+    let mapVersion = null;
     results.replaceChildren(detail);
     feedback.textContent = `Published ${record.kind} · version ${record.versionNumber}`;
     if (record.preview.kind === "map"
@@ -3111,20 +3052,21 @@ async function loadPublicResourceDetail({state, target, results, feedback, contr
         const preview = await state.adapter.getPublicMapPreview(
           state.organization.id,
           target.projectId,
-          target.resourceId
+          target.resourceId, {signal}
         );
+        guard();
         if (preview.resourceId !== record.id
           || preview.resourceVersionNumber !== record.versionNumber) {
           throw Object.assign(new Error("public preview identity changed"), {
             code: "public_map_preview_identity_changed"
           });
         }
-        detail.querySelector(".platform-public-resource-preview")
-          ?.replaceWith(publicResourcePreview(record, preview));
+        mapVersion = preview.mapVersion;
+        await renderPreview(preview);
         feedback.textContent = `Published map · version ${record.versionNumber} · ${preview.layers.length} layer composition ready`;
       } catch (error) {
-        detail.querySelector(".platform-public-resource-preview")
-          ?.replaceWith(publicResourcePreview(record, null, error?.code ?? "unavailable"));
+        guard();
+        await renderPreview(null, error?.code ?? "unavailable");
         feedback.textContent = `Published map · version ${record.versionNumber} · composition preview unavailable`;
       }
     } else if (record.preview.kind === "dataset"
@@ -3133,20 +3075,20 @@ async function loadPublicResourceDetail({state, target, results, feedback, contr
         const preview = await state.adapter.getPublicSpatialPreview(
           state.organization.id,
           target.projectId,
-          target.resourceId
+          target.resourceId, {signal}
         );
+        guard();
         if (preview.resourceId !== record.id
           || preview.resourceVersionNumber !== record.versionNumber) {
           throw Object.assign(new Error("public preview identity changed"), {
             code: "public_spatial_preview_identity_changed"
           });
         }
-        detail.querySelector(".platform-public-resource-preview")
-          ?.replaceWith(publicResourcePreview(record, preview));
+        await renderPreview(preview);
         feedback.textContent = `Published ${record.kind} · version ${record.versionNumber} · feature preview ready`;
       } catch (error) {
-        detail.querySelector(".platform-public-resource-preview")
-          ?.replaceWith(publicResourcePreview(record, null, error?.code ?? "unavailable"));
+        guard();
+        await renderPreview(null, error?.code ?? "unavailable");
         feedback.textContent = `Published ${record.kind} · version ${record.versionNumber} · feature preview unavailable`;
       }
     } else if (record.preview.kind === "dataset-document"
@@ -3155,20 +3097,20 @@ async function loadPublicResourceDetail({state, target, results, feedback, contr
         const preview = await state.adapter.getPublicDatasetDocumentPreview(
           state.organization.id,
           target.projectId,
-          target.resourceId
+          target.resourceId, {signal}
         );
+        guard();
         if (preview.resourceId !== record.id
           || preview.resourceVersionNumber !== record.versionNumber) {
           throw Object.assign(new Error("public preview identity changed"), {
             code: "public_dataset_document_preview_identity_changed"
           });
         }
-        detail.querySelector(".platform-public-resource-preview")
-          ?.replaceWith(publicResourcePreview(record, preview));
+        await renderPreview(preview);
         feedback.textContent = `Published dataset · version ${record.versionNumber} · ${preview.sourceFormat.toUpperCase()} preview ready`;
       } catch (error) {
-        detail.querySelector(".platform-public-resource-preview")
-          ?.replaceWith(publicResourcePreview(record, null, error?.code ?? "unavailable"));
+        guard();
+        await renderPreview(null, error?.code ?? "unavailable");
         feedback.textContent = `Published dataset · version ${record.versionNumber} · document preview unavailable`;
       }
     } else if (record.preview.kind === "document"
@@ -3177,8 +3119,9 @@ async function loadPublicResourceDetail({state, target, results, feedback, contr
         const preview = await state.adapter.getPublicDocumentPreview(
           state.organization.id,
           target.projectId,
-          target.resourceId
+          target.resourceId, {signal}
         );
+        guard();
         if (preview.resourceId !== record.id
           || preview.resourceVersionNumber !== record.versionNumber
           || preview.resourceKind !== record.kind) {
@@ -3186,21 +3129,71 @@ async function loadPublicResourceDetail({state, target, results, feedback, contr
             code: "public_document_preview_identity_changed"
           });
         }
-        detail.querySelector(".platform-public-resource-preview")
-          ?.replaceWith(publicResourcePreview(record, preview));
+        await renderPreview(preview);
         feedback.textContent = `Published ${record.kind} · version ${record.versionNumber} · content preview ready`;
       } catch (error) {
-        detail.querySelector(".platform-public-resource-preview")
-          ?.replaceWith(publicResourcePreview(record, null, error?.code ?? "unavailable"));
+        guard();
+        await renderPreview(null, error?.code ?? "unavailable");
         feedback.textContent = `Published ${record.kind} · version ${record.versionNumber} · content preview unavailable`;
       }
     }
+    if (record.kind === "map" && typeof adapter.getPublicMapArtifactPreview === "function") {
+      guard();
+      const artifactPreview = publicMapArtifactPreviewAction({record, adapter, mapVersion, guard, signal});
+      detail.append(artifactPreview);
+      const dispose = detail.dispose; detail.dispose = () => {artifactPreview.dispose(); dispose?.();};
+    }
   } catch (error) {
+    try {guard();} catch {return;}
     results.replaceChildren(publicResourceUnavailable(state.adapter?.kind));
     feedback.textContent = `Published resource could not be opened (${error?.code ?? "unexpected_error"}).`;
   } finally {
-    for (const control of controls) control.disabled = false;
+    try {guard(); for (const control of controls) control.disabled = false;} catch { /* A stale detail must not update its controls. */ }
   }
+}
+
+function publicMapArtifactPreviewAction({record, adapter, mapVersion, guard, signal}) {
+  const section = document.createElement("section"); section.className = "platform-public-map-artifact-preview";
+  const status = text("p", "Open an existing published preview to see its sealed map presentation. Catalog details remain available.", "platform-note");
+  status.setAttribute("role", "status");
+  const presentation = document.createElement("figure");
+  let disposed = false, generation = 0, pending = null;
+  const clear = () => {
+    for (const media of presentation.querySelectorAll("iframe, img")) media.removeAttribute("src");
+    presentation.replaceChildren();
+  };
+  const close = () => {generation++; pending?.abort(); pending = null; clear(); closeButton.hidden = true; open.disabled = false; status.textContent = "Published preview closed. Catalog details remain available.";};
+  const closeButton = action("Close published preview", () => {close(); open.focus();}); closeButton.hidden = true;
+  const open = action("Preview published map", () => {void (async () => {
+    const attempt = ++generation; pending = new AbortController();
+    const requestSignal = AbortSignal.any([signal, pending.signal]);
+    const current = () => {if (disposed || attempt !== generation || requestSignal.aborted) throw new DOMException("Public preview closed", "AbortError"); guard(); if (disposed || attempt !== generation || requestSignal.aborted) throw new DOMException("Public preview closed", "AbortError");};
+    const stillCurrent = () => {try {current(); return true;} catch {return false;}};
+    try {
+      current(); open.disabled = true; closeButton.hidden = false; status.textContent = "Checking the current published map preview…";
+      const preview = await adapter.getPublicMapArtifactPreview(record.community.organizationId, record.community.projectId, record.id, {signal: requestSignal});
+      current();
+      if (preview.resourceId !== record.id || preview.resourceVersionNumber !== record.versionNumber
+        || mapVersion !== null && preview.mapVersion !== mapVersion) throw Error("Published preview identity changed");
+      if (preview.status === "unavailable") {clear(); status.textContent = "No published Artifact is available for this exact map version. Catalog details remain available."; return;}
+      if (preview.status !== "available" || !preview.artifact) throw Error("Invalid published preview");
+      const artifact = preview.artifact, url = publicMapArtifactPreviewUrl(adapter.baseUrl, artifact, record.community.organizationId);
+      current();
+      const media = document.createElement(artifact.representation === "saved-map-image" ? "img" : "iframe");
+      if (media.tagName === "IMG") {media.alt = `${record.title} · published map version ${preview.mapVersion}`; media.crossOrigin = "anonymous"; media.style.maxWidth = "100%";}
+      else {media.title = `${record.title} · published map version ${preview.mapVersion}`; media.setAttribute("sandbox", "allow-scripts"); media.setAttribute("credentialless", ""); media.className = "platform-public-resource-document-frame";}
+      media.referrerPolicy = "no-referrer";
+      media.addEventListener("error", () => {if (stillCurrent()) {clear(); status.textContent = "The published preview could not load. Catalog details remain available.";}});
+      clear(); media.src = url; presentation.append(media, text("figcaption", `Exact map v${preview.mapVersion} · Artifact v${artifact.versionNumber} · ${artifact.license} · ${artifact.attribution}`));
+      status.textContent = "Published preview opened. Exploring it does not save or create a Project.";
+    } catch (error) {
+      if (stillCurrent()) {clear(); status.textContent = "The current published preview could not be verified. Catalog details remain available.";}
+    } finally {if (stillCurrent()) {pending = null; open.disabled = false;}}
+  })();});
+  section.append(open, closeButton, status, presentation);
+  section.dispose = () => {if (disposed) return; disposed = true; generation++; pending?.abort(); clear();};
+  signal.addEventListener("abort", section.dispose, {once: true});
+  return section;
 }
 
 function publicCatalogTable(page, adapter) {
@@ -3278,6 +3271,7 @@ function publicResourceUnavailable(adapterKind = null) {
 function publicResourceDetail(record, adapter) {
   const article = document.createElement("article");
   article.className = "platform-public-resource-detail";
+  article.dispose = () => {for (const frame of article.querySelectorAll("iframe")) {frame.removeAttribute("src"); frame.removeAttribute("srcdoc");}};
   article.dataset.resourceKind = record.kind;
   const heading = document.createElement("header");
   heading.className = "platform-public-resource-heading";
@@ -3373,7 +3367,7 @@ function publicResourcePreview(record, preview = null, previewError = null) {
     const returned = preview.layers.reduce((sum, layer) => sum + layer.numberReturned, 0);
     figure.append(text(
       "figcaption",
-      `Published map v${preview.mapVersion} with ${preview.layers.length} exact-version ${preview.layers.length === 1 ? "layer" : "layers"}; ${visible} visible and ${returned.toLocaleString()} preview features rendered in saved draw order.`
+      `Published map v${preview.mapVersion} with ${preview.layers.length} exact-version ${preview.layers.length === 1 ? "layer" : "layers"}; ${visible} visible and ${returned.toLocaleString()} preview features rendered in saved draw order. This bounded vector view does not reproduce all label, symbol or projection effects; an existing published preview uses its sealed presentation.`
     ));
     return figure;
   }
@@ -3581,36 +3575,39 @@ function publicMapPreviewGraphic(record, preview) {
     .sort((left, right) => right.order - left.order || right.layerId.localeCompare(left.layerId));
   drawOrder.forEach((layer) => {
     if (budget.positions >= maximumPositions) return;
-    const paths = {points: [], lines: [], polygons: []};
+    let graduated = null;
+    if (layer.style?.renderer === "graduated") {
+      try {graduated = graduatedLegendEntries(layer.style.graduated);} catch { /* Keep the verified vector fallback when a richer style is unsupported. */ }
+    }
+    const groups = new Map();
     for (const feature of layer.geojson.features) {
       if (budget.positions >= maximumPositions) break;
-      if (feature.geometry !== null) {
-        publicSpatialGeometryPath(
-          feature.geometry,
-          projected,
-          paths,
-          budget,
-          maximumPositions
-        );
+      const colors = publicMapLayerColors(layer.style, preview.layers.indexOf(layer));
+      if (graduated) {
+        const value = feature.properties?.[layer.style.graduated.field];
+        const entry = typeof value === "number" && Number.isFinite(value)
+          ? graduated.find(row => row.kind === "range" && (row.minimum === null || value >= row.minimum) && (row.maximum === null || value < row.maximum))
+          : graduated.find(row => row.kind === "no-data");
+        if (entry) {colors.fill = colors.point = entry.color; if (!feature.geometry?.type.includes("Polygon")) colors.stroke = entry.color;}
       }
+      const key = JSON.stringify(colors);
+      if (!groups.has(key)) groups.set(key, {colors, paths: {points: [], lines: [], polygons: []}});
+      if (feature.geometry !== null) publicSpatialGeometryPath(feature.geometry, projected, groups.get(key).paths, budget, maximumPositions, colors.radius);
     }
     const group = document.createElementNS("http://www.w3.org/2000/svg", "g");
     group.dataset.layerId = layer.layerId;
     group.setAttribute("opacity", String(layer.opacity));
-    const colors = publicMapLayerColors(layer.style, preview.layers.indexOf(layer));
-    for (const [kind, values] of Object.entries(paths)) {
+    for (const {colors, paths} of groups.values()) for (const [kind, values] of Object.entries(paths)) {
       if (!values.length) continue;
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.setAttribute("class", `platform-public-resource-feature-${kind}`);
       path.setAttribute("d", values.join(" "));
-      path.setAttribute("stroke", colors.stroke);
-      path.setAttribute("stroke-width", String(colors.strokeWidth));
-      if (kind === "polygons") {
-        path.setAttribute("fill", colors.fill);
-        path.setAttribute("fill-rule", "evenodd");
-      } else if (kind === "points") {
-        path.setAttribute("fill", colors.point);
-      }
+      const fill = kind === "polygons" ? (layer.style?.polygonMode === "line" ? "none" : colors.fill) : kind === "points" ? colors.point : "none";
+      const stroke = kind === "polygons" && layer.style?.polygonMode === "line" ? colors.fill : colors.stroke;
+      path.setAttribute("stroke", stroke); path.style.stroke = stroke;
+      path.setAttribute("stroke-width", String(colors.strokeWidth)); path.style.strokeWidth = String(colors.strokeWidth);
+      path.setAttribute("fill", fill); path.style.fill = fill;
+      if (kind === "polygons") {path.setAttribute("fill-rule", "evenodd"); path.style.fillOpacity = String(colors.fillOpacity);}
       group.append(path);
     }
     svg.append(group);
@@ -3663,7 +3660,9 @@ function publicMapLayerColors(style, index) {
     fill: color(style?.fill ?? style?.fillColor, fallback),
     stroke: color(style?.stroke ?? style?.lineColor, fallback),
     point: color(style?.circleColor ?? style?.color, fallback),
-    strokeWidth: Number.isFinite(width) && width >= 0 && width <= 12 ? width : 1.5
+    strokeWidth: Number.isFinite(width) && width >= 0 && width <= 12 ? width : 1.5,
+    radius: typeof style?.circleRadius === "number" && style.circleRadius >= 0 && style.circleRadius <= 40 ? style.circleRadius : 6,
+    fillOpacity: typeof style?.fillOpacityFactor === "number" && style.fillOpacityFactor >= 0 && style.fillOpacityFactor <= 1 ? style.fillOpacityFactor : 0.45
   };
 }
 
@@ -3761,7 +3760,7 @@ function nonzeroSpatialBounds([west, south, east, north]) {
   ];
 }
 
-function publicSpatialGeometryPath(geometry, project, paths, budget, maximumPositions) {
+function publicSpatialGeometryPath(geometry, project, paths, budget, maximumPositions, pointRadius = 2) {
   const coordinate = (position) => {
     if (budget.positions >= maximumPositions) return null;
     budget.positions += 1;
@@ -3771,7 +3770,7 @@ function publicSpatialGeometryPath(geometry, project, paths, budget, maximumPosi
     const value = coordinate(position);
     if (!value) return false;
     const [x, y] = value;
-    paths.points.push(`M${x},${y}m-2,0a2,2 0 1,0 4,0a2,2 0 1,0 -4,0`);
+    paths.points.push(`M${x},${y}m-${pointRadius},0a${pointRadius},${pointRadius} 0 1,0 ${pointRadius * 2},0a${pointRadius},${pointRadius} 0 1,0 -${pointRadius * 2},0`);
     return true;
   };
   const line = (positions, target, close = false) => {
@@ -3801,7 +3800,7 @@ function publicSpatialGeometryPath(geometry, project, paths, budget, maximumPosi
       .map((ring) => line(ring, paths.polygons, true)).some(Boolean);
   }
   return geometry.geometries
-    .map((child) => publicSpatialGeometryPath(child, project, paths, budget, maximumPositions))
+    .map((child) => publicSpatialGeometryPath(child, project, paths, budget, maximumPositions, pointRadius))
     .some(Boolean);
 }
 
@@ -3892,10 +3891,85 @@ function publicationDirectory(state) {
   return section;
 }
 
-export function catalogTable(datasets, projects, adapterKind = null, options = {}) {
-  return CatalogResourceTable(datasets, projects, {...options,
-    datasetHref: dataset => layerHref(dataset.id, {adapterKind}),
-    mapActionFactory: CatalogResourceMapAction, placeMatchFactory: CatalogPlaceMatch});
+export function catalogTable(datasets, projects, adapterKind = null, {adapter=null,placeUri=null,expandGroups=true,groupState=null} = {}) {
+  if (!datasets.length) return text("p", "No matching datasets are visible to your role.", "platform-note");
+  const projectNames = new Map(projects.map((project) => [project.id, project.name]));
+  const root = document.createElement("div");
+  root.className = "platform-catalog-grouped-results";
+  root.style.minWidth = "0";
+  root.append(text("small", "Grouped by data library · counts show loaded records", "platform-note"));
+  const groups = new Map(), retainedIds = new Set();
+  const previews = new Set();
+  let disposed = false;
+  root.dispose = () => {disposed = true; for (const preview of previews) preview.dispose(); previews.clear();};
+  const appendRecords = records => {for (const dataset of records) {
+    if (disposed) return;
+    if (retainedIds.has(dataset.id)) continue;
+    retainedIds.add(dataset.id);
+    // Only the recorded library identity defines a relationship. Similar names,
+    // provider types and geographic tags do not establish one.
+    const key = dataset.projectId ?? null;
+    let group = groups.get(key);
+    if (!group) {
+      const details = document.createElement("details");
+      details.className = "catalog-source-group platform-catalog-resource-group";
+      if (key) details.dataset.projectId = key;
+      details.dataset.groupKey = JSON.stringify(["resource-library", key]);
+      details.open = groupState?.get(details.dataset.groupKey) ?? expandGroups;
+      const summary = document.createElement("summary"), count = text("span", "");
+      summary.append(text("strong", projectNames.get(key) ?? (key ? "Data library unavailable" : "Individually accessible datasets")), count);
+      const scroll = document.createElement("div");
+      scroll.className = "catalog-directory-scroll";
+      scroll.style.maxWidth = "100%";
+      scroll.tabIndex = 0;
+      scroll.setAttribute("role", "region");
+      scroll.setAttribute("aria-label", `${projectNames.get(key) ?? "Accessible datasets"} loaded datasets`);
+      const table = document.createElement("table");
+      table.className = "data-table platform-catalog-table";
+      const head = document.createElement("thead"), headRow = document.createElement("tr");
+      for (const label of ["Dataset", "Data library", "Format", "Preservation", "Sensitivity", "Spatial search", "Updated"]) {
+        const heading = text("th", label); heading.scope = "col"; headRow.append(heading);
+      }
+      head.append(headRow);
+      const body = document.createElement("tbody");
+      table.append(head, body); scroll.append(table); details.append(summary, scroll); root.append(details);
+      group = {body, count, loaded:0}; groups.set(key, group);
+    }
+    const row = document.createElement("tr");
+    row.className = "platform-catalog-resource-row";
+    row.dataset.datasetId = dataset.id;
+    const identity = document.createElement("td");
+    identity.append(link(dataset.name, layerHref(dataset.id, {adapterKind})));
+    const mapAction = CatalogResourceMapAction({dataset, adapter, beforeOpen: () => {
+      if (mapAction.panel.isConnected) return;
+      const previewRow = document.createElement("tr");
+      previewRow.className = "platform-catalog-map-row";
+      const previewCell = document.createElement("td");
+      previewCell.colSpan = 7;
+      previewCell.append(mapAction.panel);
+      previewRow.append(previewCell);
+      row.after(previewRow);
+    }});
+    if (mapAction) {previews.add(mapAction); identity.append(mapAction.button);}
+    if(placeUri && typeof adapter?.getDatasetKnowledge === "function") identity.append(CatalogPlaceMatch({adapter,datasetId:dataset.id,placeUri}));
+    const preservation = document.createElement("td");
+    preservation.append(CatalogPreservationStatus({dataset, detailsHref: layerHref(dataset.id, {adapterKind}), compact:true}));
+    row.append(
+      identity,
+      text("td", projectNames.get(dataset.projectId) ?? "Explicit dataset grant"),
+      text("td", dataset.format),
+      preservation,
+      badgeCell(dataset.classification),
+      text("td", catalogSpatialStatus(dataset)),
+      text("td", new Date(dataset.updatedAt).toLocaleDateString())
+    );
+    group.body.append(row);
+    group.loaded++;
+    group.count.textContent = `${group.loaded} loaded ${group.loaded === 1 ? "dataset" : "datasets"}`;
+  }};
+  root.appendRecords = appendRecords;
+  appendRecords(datasets);
+  return root;
 }
 
 export function modeBanner(adapter) {

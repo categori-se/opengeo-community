@@ -7,9 +7,9 @@ import hashlib
 import hmac
 import json
 import os
-import re
 import tempfile
 import time
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, BinaryIO, cast
@@ -482,6 +482,7 @@ def _withdrawal_objects(claim: dict[str, Any]) -> list[dict[str, Any]]:
         or plan.get("reviewId") != review
         or plan.get("targetPrefix") != target
         or plan.get("mountPath") != mount
+        or plan.get("editionPath") != f"/{target}/{index}"
     ):
         raise PublicationConflict(invalid)
     entries = plan.get("files")
@@ -615,7 +616,6 @@ def _withdrawal_objects(claim: dict[str, Any]) -> list[dict[str, Any]]:
                     "checksumSha256": digest,
                     "sizeBytes": size,
                     "release": prefix.rsplit("/", 1)[1],
-                    **({"contentType": content_type} if content_type else {}),
                 }
             )
         # An intervening sibling release may already have omitted the pending
@@ -935,7 +935,6 @@ class S3PublicationStorage:
     ) -> list[dict[str, Any]]:
         excluded = _withdrawn_mounts(excluded_mounts, reserved_mounts)
         retained = retained_localized_files(previous_release_plan, prefix, bucket)
-        retained_originals = retained_original_files(previous_release_plan, prefix, bucket)
         files = await self._listing(bucket, prefix)
         # A newly provisioned, explicitly paired OAC host has no prior objects.
         # Never relax this check for an established release or website origin.
@@ -948,32 +947,6 @@ class S3PublicationStorage:
                 file for file in files if _owner(file["path"], reserved_mounts) not in excluded
             ]
         for file in files:
-            original = retained_originals.get(file["path"])
-            if original is not None:
-                file.update(
-                    {
-                        key: original[key]
-                        for key in (
-                            "checksumSha256",
-                            "contentType",
-                            "originalAsset",
-                            "originalApproval",
-                        )
-                    }
-                )
-                # Listing gives an ETag; HEAD pins the current version, or an
-                # explicit ETag-conditioned null sentinel on unversioned public
-                # origins, without downloading an inherited original's body.
-                file["s3VersionId"] = "pending"
-                metadata = await self._original_head(file, destination=True)
-                if metadata is None:
-                    raise PublicationConflict("publication_original_retained_object_missing")
-                file["s3VersionId"] = metadata.get("x-amz-version-id") or "null"
-                file["delivery"] = {
-                    "content-type": file["contentType"],
-                    "cache-control": "no-cache",
-                }
-                continue
             proof = retained.get(file["path"])
             if proof is not None:
                 if proof["sizeBytes"] != file["sizeBytes"]:
@@ -1659,7 +1632,7 @@ class CloudFrontPublicationEdge:
                 or metadata.get("x-amz-meta-opengeo-sha256") != item["checksumSha256"]
                 or metadata.get("x-amz-meta-opengeo-release") != item["release"]
                 or metadata.get("content-length") != str(item["sizeBytes"])
-                or metadata.get("content-type") != item.get("contentType", "text/html")
+                or metadata.get("content-type") != "text/html"
                 or not metadata.get("etag")
                 or not re.fullmatch(r"[A-Za-z0-9+/_=.-]{1,1024}", version)
             ):

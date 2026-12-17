@@ -244,7 +244,6 @@ def validate_knowledge(document: Any) -> dict[str, Any]:
             _uri(evidence)
         if "confidence" in value:
             _confidence(value["confidence"])
-    knowledge_evidence(doc)
     return deepcopy(doc)
 
 

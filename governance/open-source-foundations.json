@@ -184,12 +184,12 @@
     {
       "ecosystem": "npm",
       "name": "@categori/workspace-contracts",
-      "version": "0.1.0-alpha.9",
+      "version": "0.1.0-alpha.11",
       "dependencyKind": "runtime",
       "usedBy": [
         "app/package.json"
       ],
-      "purpose": "Private shared Collection identities and provider-neutral interoperability contracts.",
+      "purpose": "Shared Collection identities and provider-neutral interoperability contracts; Apache-2.0 source with registry publication separately guarded.",
       "licenseExpression": "Apache-2.0",
       "distributionStatus": "private-pending-release-review",
       "sourcePath": "app/vendor/workspace-contracts",

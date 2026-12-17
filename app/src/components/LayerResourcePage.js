@@ -27,12 +27,7 @@ const REMOTE_SOURCES = new Set(["xyz", "wms", "pmtiles", "geojson", "arcgis", "w
 export function LayerResourcePage({adapter, target, auth = null}) {
   const root = node("section", "", "platform-surface layer-resource-page");
   let generation = 0, loading, resource;
-  root.hasUnsavedChanges = () => Boolean(resource?.hasUnsavedChanges?.());
-  root.shouldBlockNavigation = () => Boolean(resource?.shouldBlockNavigation?.());
-  const view = root.ownerDocument.defaultView;
-  const beforeUnload = event => {if (root.shouldBlockNavigation()) {event.preventDefault(); event.returnValue = "";}};
-  view?.addEventListener("beforeunload", beforeUnload);
-  root.dispose = () => {generation++; loading?.dispose(); resource?.dispose?.(); view?.removeEventListener("beforeunload", beforeUnload);};
+  root.dispose = () => {generation++; loading?.dispose(); resource?.dispose?.();};
   root.ready = refresh();
   return root;
 
@@ -240,15 +235,6 @@ export function renderLayerResource({dataset, source: recordedSource = null, kno
     jsonDetails("Recorded catalog fields", dataset));
   const governedMetadata = LayerGovernedMetadata({adapter, datasetId: dataset.id, accountId});
   root.append(metadata, governedMetadata, resourceKnowledge);
-  if (adapter.getDatasetKnowledge && adapter.saveDatasetKnowledge) {
-    const cameraEvidence = CameraEvidenceReview({adapter, dataset, accountId});
-    const sharedEvidence = DatasetEvidenceReview({adapter, dataset, accountId});
-    root.append(cameraEvidence, sharedEvidence);
-    root.hasUnsavedChanges = () => cameraEvidence.hasUnsavedChanges() || sharedEvidence.hasUnsavedChanges();
-    root.shouldBlockNavigation = () => cameraEvidence.shouldBlockNavigation() || sharedEvidence.shouldBlockNavigation();
-    const disposeBeforeEvidence = root.dispose;
-    root.dispose = () => {disposeBeforeEvidence?.(); cameraEvidence.dispose(); sharedEvidence.dispose();};
-  }
   if (dataset.sourceType === "upload" && dataset.status === "active" && dataset.capabilities?.edit
       && adapter.createDatasetRefreshReview && adapter.acceptDatasetRefreshReview) {
     const capture = ["getDatasetVersionLineage", "getProtectedCopy", "getSource", "createExternalSourceCopyEstimate", "createProtectedCopy"].every(key => typeof adapter[key] === "function")

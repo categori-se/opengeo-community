@@ -335,7 +335,9 @@ def validate_map_definition(
     return definition
 
 
-def _validate_kml_geometry_controls(definition: dict[str, Any], schema_version: Any) -> None:
+def _validate_kml_geometry_controls(
+    definition: dict[str, Any], schema_version: Any
+) -> None:
     documents = [definition.get("kmlPlaces")]
     documents.extend(
         layer.get("kmlDocument")
@@ -383,9 +385,7 @@ def _validate_kml_geometry_controls(definition: dict[str, Any], schema_version: 
                             or not isinstance(controls["extrude"], bool)
                             or not isinstance(controls["tessellate"], bool)
                         ):
-                            raise ValueError(
-                                "geometry.kmlControls is invalid on a KML geometry leaf"
-                            )
+                            raise ValueError("geometry.kmlControls is invalid on a KML geometry leaf")
                     if geometry.get("type") == "GeometryCollection" and isinstance(
                         geometry.get("geometries"), list
                     ):
